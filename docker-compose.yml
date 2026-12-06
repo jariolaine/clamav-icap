@@ -1,0 +1,24 @@
+services:
+  clamav-icap:
+    build: .
+    container_name: clamav-icap
+    restart: unless-stopped
+    ports:
+      # Bind to localhost if ORDS runs on the same host (neither port has auth)
+      - "127.0.0.1:1344:1344"
+      - "127.0.0.1:3310:3310"
+    environment:
+      - FRESHCLAM_CHECKS=24
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN        # Required by entrypoint.sh chown commands
+      - SETUID       # Required by clamd, freshclam, and c-icap to drop to non-root users
+      - SETGID       # Required by clamd, freshclam, and c-icap to drop to non-root groups
+      - DAC_OVERRIDE # Required for root entrypoint to touch/tail logs owned by clamav/c-icap
+    deploy:
+      resources:
+        limits:
+          memory: 4G
