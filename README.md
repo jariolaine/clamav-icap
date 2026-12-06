@@ -29,7 +29,7 @@ alias for **Oracle REST Data Services (ORDS)** file upload scanning.
 1. **Clone the repository:**
 
    ```bash
-   git clone [https://github.com/jariolaine/clamav-icap.git](https://github.com/jariolaine/clamav-icap.git)
+   git clone https://github.com/jariolaine/clamav-icap.git
    cd clamav-icap
    ```
 
