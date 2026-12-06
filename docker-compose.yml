@@ -8,7 +8,9 @@ services:
       - "127.0.0.1:1344:1344"
       - "127.0.0.1:3310:3310"
     environment:
-      - FRESHCLAM_CHECKS=24
+      FRESHCLAM_CHECKS: "${FRESHCLAM_CHECKS:-24}"
+      CLAMAV_MAX_SCAN_SIZE: "${CLAMAV_MAX_SCAN_SIZE:-200M}"
+      CLAMAV_MAX_FILE_SIZE: "${CLAMAV_MAX_FILE_SIZE:-100M}"
     security_opt:
       - no-new-privileges:true
     cap_drop:

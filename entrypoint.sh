@@ -2,6 +2,28 @@
 set -e
 
 CHECKS="${FRESHCLAM_CHECKS:-24}"
+MAX_SCAN_SIZE="${CLAMAV_MAX_SCAN_SIZE:-200M}"
+MAX_FILE_SIZE="${CLAMAV_MAX_FILE_SIZE:-100M}"
+
+# Apply ClamAV size limits
+sed -i "s|^#\?MaxScanSize .*|MaxScanSize ${MAX_SCAN_SIZE}|" \
+  /etc/clamav/clamd.conf
+grep -q '^MaxScanSize ' /etc/clamav/clamd.conf || \
+  echo "MaxScanSize ${MAX_SCAN_SIZE}" \
+  >> /etc/clamav/clamd.conf
+
+sed -i "s|^#\?MaxFileSize .*|MaxFileSize ${MAX_FILE_SIZE}|" \
+  /etc/clamav/clamd.conf
+grep -q '^MaxFileSize ' /etc/clamav/clamd.conf || \
+  echo "MaxFileSize ${MAX_FILE_SIZE}" \
+  >> /etc/clamav/clamd.conf
+
+# Keep C-ICAP MaxObjectSize in sync with MaxFileSize
+sed -i "s|^#\?virus_scan.MaxObjectSize .*|virus_scan.MaxObjectSize ${MAX_FILE_SIZE}|" \
+  /etc/c-icap/virus_scan.conf
+grep -q '^virus_scan.MaxObjectSize ' /etc/c-icap/virus_scan.conf || \
+  echo "virus_scan.MaxObjectSize ${MAX_FILE_SIZE}" \
+  >> /etc/c-icap/virus_scan.conf
 
 # Ensure volume and runtime directory permissions are correct
 chown -R clamav:clamav /var/lib/clamav /var/run/clamav /var/log/clamav

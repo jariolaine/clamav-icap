@@ -12,8 +12,8 @@ alias for **Oracle REST Data Services (ORDS)** file upload scanning.
   (no persistent volume required) and runs `freshclam` in the background with
   immediate `clamd` reloads.
 - **Archive Inspection:** Scans inside `.zip` and `.rar` (`libclamunrar`) archives
-  up to `100M` per file (`200M` total scan size) and blocks password-protected
-  archives (`AlertEncryptedArchive true`).
+  up to `100M` per file (`200M` total scan size, configurable via environment
+  variables) and blocks password-protected archives (`AlertEncryptedArchive true`).
 - **Unified Docker Logging:** Streams all ClamAV scan verdicts (clean and infected)
   and C-ICAP access logs directly to `docker logs`.
 - **ClamAV TCP Support:** Optionally exposes ClamAV's native TCP daemon on port `3310`.
@@ -29,7 +29,7 @@ alias for **Oracle REST Data Services (ORDS)** file upload scanning.
 1. **Clone the repository:**
 
    ```bash
-   git clone https://github.com/jariolaine/clamav-icap.git
+   git clone [https://github.com/jariolaine/clamav-icap.git](https://github.com/jariolaine/clamav-icap.git)
    cd clamav-icap
    ```
 
@@ -61,6 +61,8 @@ alias for **Oracle REST Data Services (ORDS)** file upload scanning.
 | Variable | Default | Description |
 |---|---|---|
 | `FRESHCLAM_CHECKS` | `24` | Number of times per day `freshclam` checks for virus definition updates (24 = hourly). |
+| `CLAMAV_MAX_SCAN_SIZE` | `200M` | Maximum total data size scanned per archive or container file (`MaxScanSize` in `clamd.conf`). |
+| `CLAMAV_MAX_FILE_SIZE` | `100M` | Maximum individual file size to scan (`MaxFileSize` in `clamd.conf` and `virus_scan.MaxObjectSize` in `virus_scan.conf`). |
 
 ### Ports
 
@@ -69,7 +71,8 @@ alias for **Oracle REST Data Services (ORDS)** file upload scanning.
 | `1344` | C-ICAP (`AVSCAN`) | ICAP endpoint for Oracle ORDS. |
 | `3310` | ClamAV (`clamd`) | Native ClamAV TCP daemon (optional). |
 
-> **Security Note:** Neither C-ICAP (`1344`) nor ClamAV (`3310`) provides built-in
+> **Security Note:**
+> Neither C-ICAP (`1344`) nor ClamAV (`3310`) provides built-in
 > authentication. By default, `docker-compose.yml` binds both ports to `127.0.0.1`.
 > If ORDS runs in another container on the same Docker network, remove the
 > `ports:` mapping and connect directly to `clamav-icap:1344`.
