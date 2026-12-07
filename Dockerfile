@@ -1,7 +1,6 @@
 ARG CLAMAV_ICAP_BASE_IMAGE=ubuntu:26.04
 FROM ${CLAMAV_ICAP_BASE_IMAGE}
 LABEL org.opencontainers.image.title="ClamAV ICAP for Oracle ORDS" \
-      org.opencontainers.image.version="2.1.0" \
       org.opencontainers.image.source="https://github.com/jariolaine/clamav-icap"
 
 # Prevent package post-install scripts from starting services during the build.

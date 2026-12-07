@@ -33,7 +33,9 @@ jobs:
       - name: ShellCheck
         run: shellcheck scripts/entrypoint.sh tests/test_operations.sh
       - name: Compose configuration
-        run: docker compose config --quiet
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.build.yml config --quiet
       - name: Unit check summary
         if: always()
         run: |
@@ -50,7 +52,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate container build
-        run: docker compose build --pull
+        run: docker compose -f docker-compose.yml -f docker-compose.build.yml build --pull
 
   integration:
     needs: unit
@@ -60,6 +62,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
       CLAMAV_ICAP_MAX_FILE_SIZE: 1M
       CLAMAV_ICAP_MAX_SCAN_SIZE: 2M
       TEST_FILE_LIMIT_BYTES: 1048576
@@ -71,7 +74,7 @@ jobs:
       - name: Build container
         run: docker compose build --pull
       - name: Start disposable deployment
-        run: docker compose up -d --no-build --wait --wait-timeout 1500
+        run: docker compose up -d --no-build --pull never --wait --wait-timeout 1500
       - name: ICAP integration tests
         run: python3 tests/test_integration.py
       - name: Process recovery and persistence tests

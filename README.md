@@ -23,13 +23,14 @@ for **Oracle REST Data Services (ORDS)** file upload scanning.
 ## Prerequisites
 
 - Docker Engine and Docker Compose v2 with a Linux container backend.
-- Internet access for the image build and virus definition updates.
+- Internet access for downloading the published image and virus definition updates.
+- The published image targets Linux AMD64 (x86-64).
 - Enough available RAM for the default **6 GiB container limit** plus the host.
   The default CPU limit is 2 CPUs. Adjust resources for your workload.
 
 ## Quick Start
 
-1. Clone the repository (or download a source archive from [GitHub Releases](https://github.com/jariolaine/clamav-icap/releases)):
+1. Download a source archive from [GitHub Releases](https://github.com/jariolaine/clamav-icap/releases) and extract it, or clone the repository:
 
    ```bash
    git clone https://github.com/jariolaine/clamav-icap.git
@@ -42,13 +43,14 @@ for **Oracle REST Data Services (ORDS)** file upload scanning.
    cp env.example .env
    ```
 
-3. Build and start the container:
+3. Download the prebuilt image from GitHub Container Registry and start the container:
 
    ```bash
-   docker compose up -d --build
+   docker compose pull
+   docker compose up -d
    ```
 
-   The first startup downloads virus definitions. Later starts reuse the
+   Public images require no registry login. The first startup downloads virus definitions. Later starts reuse the
    `clamav-db` volume, including after normal container recreation.
 
 4. Check container health:
@@ -72,6 +74,7 @@ with `docker compose up -d` after changing environment settings.
 
 | Variable | Default | Description |
 |---|---|---|
+| `CLAMAV_ICAP_IMAGE` | `ghcr.io/jariolaine/clamav-icap:latest` | Published container image; use a release tag or digest to pin it. |
 | `CLAMAV_ICAP_FRESHCLAM_CHECKS` | `24` | Virus definition update checks per day. |
 | `CLAMAV_ICAP_MAX_FILE_SIZE` | `100M` | Maximum individual file scan size. |
 | `CLAMAV_ICAP_MAX_SCAN_SIZE` | `200M` | Maximum total expanded data scanned per object. |
@@ -169,11 +172,16 @@ Do not disable health checks or ignore unexpected detections.
 ## Updating
 
 Review the [release notes](https://github.com/jariolaine/clamav-icap/releases),
-back up your configuration, block uploads during maintenance and rebuild:
+back up your configuration, block uploads during maintenance, and pull the updated image:
 
 ```bash
-docker compose up -d --build --force-recreate
+docker compose pull
+docker compose up -d --force-recreate
 ```
+
+For a pinned image, change `CLAMAV_ICAP_IMAGE` in `.env` to the desired release
+tag or verified digest before pulling. See [building from source](docs/deployment.md#building-from-source)
+if you prefer to build locally.
 
 Verify health and actual ORDS upload acceptance/rejection before reopening
 uploads. `docker compose down` preserves the virus definition volume;

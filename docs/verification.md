@@ -17,7 +17,8 @@ intended deployment. Static checks do not validate Docker Compose runtime
 semantics or the behavior of the installed scanner binaries. Upstream
 configuration documentation may differ from packaged C-ICAP modules.
 
-Review GitHub Actions results and security reports for the release revision.
+Review GitHub Actions results, security reports and the published digest and
+attestations for the release revision. See [releasing](releasing.md).
 Validate the scanner on a Docker host, including archive and size-limit cases,
 service recovery, signature freshness and resource usage. Test the actual
 ORDS/APEX upload outcome when the scanner is healthy, unavailable or unable to
