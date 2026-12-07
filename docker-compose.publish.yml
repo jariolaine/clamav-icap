@@ -1,0 +1,8 @@
+# Explicit opt-in for host access. Without this file no host port is published.
+services:
+  clamav-icap:
+    ports:
+      - target: 1344
+        host_ip: "${CLAMAV_ICAP_BIND_ADDRESS:-127.0.0.1}"
+        published: "${CLAMAV_ICAP_BIND_PORT:-1344}"
+        protocol: tcp

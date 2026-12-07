@@ -33,9 +33,7 @@ jobs:
       - name: ShellCheck
         run: shellcheck scripts/entrypoint.sh tests/test_operations.sh
       - name: Compose configuration
-        run: |
-          docker compose config --quiet
-          docker compose -f docker-compose.yml -f docker-compose.build.yml config --quiet
+        run: python3 tests/test_compose.py
       - name: Unit check summary
         if: always()
         run: |
@@ -95,7 +93,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
-      COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
+      COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml:docker-compose.publish.yml
       CLAMAV_ICAP_MAX_FILE_SIZE: 1M
       CLAMAV_ICAP_MAX_SCAN_SIZE: 2M
       TEST_FILE_LIMIT_BYTES: 1048576

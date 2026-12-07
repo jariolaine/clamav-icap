@@ -95,13 +95,22 @@ and inside the container.
 |---|---|---|
 | `1344` | C-ICAP (`AVSCAN`) | ICAP endpoint for Oracle ORDS. |
 
-The port is bound to `127.0.0.1` by default. ICAP has no built-in authentication;
-keep it on a trusted network and never expose it to the internet. ClamAV uses a
-Unix socket internally and does not expose a native TCP listener.
+No ports are published to the host by default. Containers on the same trusted
+Docker network can reach `clamav-icap:1344`. To enable host access, select
+`docker-compose.publish.yml`; its default mapping is `127.0.0.1:1344`.
+ICAP has no built-in authentication; never expose it to the internet. ClamAV
+uses a Unix socket internally and does not expose a native TCP listener.
 
 ## Oracle ORDS Integration
 
-For ORDS running on the Docker host, configure the ICAP server:
+For ORDS running on the Docker host, first enable host publishing. In `.env`,
+set (or uncomment) the following line for standalone Linux deployments:
+
+```dotenv
+COMPOSE_FILE=docker-compose.yml:docker-compose.publish.yml
+```
+
+Then run `docker compose up -d` and configure the ICAP server:
 
 ```bash
 ords --config /path/to/ords/config config set icap.server 127.0.0.1
@@ -109,8 +118,10 @@ ords --config /path/to/ords/config config set icap.port 1344
 ```
 
 Restart ORDS. If ORDS runs in another container, connect both services to the
-same trusted private Docker network and use `clamav-icap` as the hostname.
-Remove the published port if it is not needed.
+same trusted private Docker network and use `clamav-icap` as the hostname and
+`1344` as the port. Leave the publishing override disabled for this deployment.
+See [networking and host publishing](docs/deployment.md#networking-and-host-publishing)
+for custom bind addresses, ports and parent Compose projects.
 
 > **Before production use:** Enforce a hard per-file upload limit no greater
 > than `CLAMAV_ICAP_MAX_FILE_SIZE` (100 MiB by default). Verify that ORDS/APEX accepts
@@ -150,8 +161,9 @@ An EICAR detection in the logs is expected during this test.
 
 ### 4. Test archive scanning
 
-With the container healthy, run from the project directory (requires Python 3
-and the `zip` utility on the host):
+With a healthy disposable container and the publishing override enabled,
+run from the project directory (requires Python 3 and the `zip` utility on
+the host). For a nondefault host endpoint, set `ICAP_HOST` and `ICAP_PORT`:
 
 ```bash
 python3 tests/test_integration.py
@@ -174,7 +186,10 @@ Do not disable health checks or ignore unexpected detections.
 ## Updating
 
 Review the [release notes](https://github.com/jariolaine/clamav-icap/releases),
-back up your configuration, block uploads during maintenance, and pull the updated image:
+back up your configuration, block uploads during maintenance, and update the
+Compose files to the desired release. **Host-based ORDS deployments must opt in
+to host publishing** before recreating a container with the new configuration.
+Use the same Compose files for subsequent operations, then pull the updated image:
 
 ```bash
 docker compose pull

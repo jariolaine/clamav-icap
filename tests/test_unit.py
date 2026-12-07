@@ -80,10 +80,11 @@ class ComposeConfigTests(unittest.TestCase):
     def test_namespaced_compose_settings_match_example(self):
         compose = (ROOT / "docker-compose.yml").read_text()
         build = (ROOT / "docker-compose.build.yml").read_text()
-        variables = re.findall(r"\$\{([A-Z_]+):-([^}]+)\}", compose + build)
+        publish = (ROOT / "docker-compose.publish.yml").read_text()
+        variables = re.findall(r"\$\{([A-Z_]+):-([^}]+)\}", compose + build + publish)
         self.assertTrue(variables)
         self.assertTrue(all(name.startswith("CLAMAV_ICAP_") for name, _ in variables))
-        self.assertEqual((compose + build).count("${"), len(variables))
+        self.assertEqual((compose + build + publish).count("${"), len(variables))
         example = dict(line.split("=", 1) for line in
                        (ROOT / "env.example").read_text().splitlines()
                        if line.strip() and not line.startswith("#"))
@@ -115,6 +116,14 @@ class ComposeConfigTests(unittest.TestCase):
         self.assertIn("pull_policy: never", build)
         self.assertIn("build:", build)
         self.assertNotIn("ghcr.io", build)
+
+    def test_host_port_publishing_is_opt_in(self):
+        for name in ("docker-compose.yml", "docker-compose.build.yml"):
+            self.assertNotRegex((ROOT / name).read_text(), r"(?m)^\s*ports\s*:")
+        publish = (ROOT / "docker-compose.publish.yml").read_text()
+        self.assertIn("target: 1344", publish)
+        self.assertIn('host_ip: "${CLAMAV_ICAP_BIND_ADDRESS:-127.0.0.1}"', publish)
+        self.assertIn('published: "${CLAMAV_ICAP_BIND_PORT:-1344}"', publish)
 
 
 class ProbeTests(unittest.TestCase):

@@ -1,11 +1,11 @@
 services:
   clamav-icap:
     image: "${CLAMAV_ICAP_IMAGE:-ghcr.io/jariolaine/clamav-icap:latest}"
-    restart: unless-stopped
+    restart: "${CLAMAV_ICAP_RESTART_POLICY:-unless-stopped}"
     init: true
-    stop_grace_period: 60s
-    ports:
-      - "127.0.0.1:1344:1344"
+    stop_grace_period: "${CLAMAV_ICAP_STOP_GRACE_PERIOD:-60s}"
+    expose:
+      - "1344"
     environment:
       CLAMAV_ICAP_FRESHCLAM_CHECKS: "${CLAMAV_ICAP_FRESHCLAM_CHECKS:-24}"
       CLAMAV_ICAP_MAX_SCAN_SIZE: "${CLAMAV_ICAP_MAX_SCAN_SIZE:-200M}"
@@ -28,7 +28,7 @@ services:
       - clamav-db:/var/lib/clamav
     tmpfs:
       - "/var/tmp:rw,nosuid,nodev,noexec,size=${CLAMAV_ICAP_TMPFS_SIZE:-1g},mode=1777"
-      - "/var/log:rw,nosuid,nodev,noexec,size=64m,mode=0755"
+      - "/var/log:rw,nosuid,nodev,noexec,size=${CLAMAV_ICAP_LOG_TMPFS_SIZE:-64m},mode=0755"
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -42,11 +42,11 @@ services:
       - KILL
     mem_limit: "${CLAMAV_ICAP_MEMORY_LIMIT:-6g}"
     cpus: "${CLAMAV_ICAP_CPU_LIMIT:-2.0}"
-    pids_limit: 256
+    pids_limit: ${CLAMAV_ICAP_PIDS_LIMIT:-256}
     logging:
       driver: json-file
       options:
-        max-size: "10m"
-        max-file: "5"
+        max-size: "${CLAMAV_ICAP_LOG_MAX_SIZE:-10m}"
+        max-file: "${CLAMAV_ICAP_LOG_MAX_FILES:-5}"
 volumes:
   clamav-db:

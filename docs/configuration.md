@@ -6,8 +6,10 @@ Copy `env.example` to `.env`. All public Compose interpolation variables are
 namespaced with `CLAMAV_ICAP_` to avoid collisions in larger projects. Runtime
 variables have the same names in `.env`, Compose and the container. Use the same
 names with `docker run -e`; for a custom base image, use the
-`CLAMAV_ICAP_BASE_IMAGE` build argument. The image, memory, CPU, tmpfs and health-check interval settings are consumed
-by Compose, not by the container scripts. The base image setting applies only
+`CLAMAV_ICAP_BASE_IMAGE` build argument. Image selection, resource limits,
+health-check interval, host bindings, restart policy, stop grace period and
+Docker logging settings are consumed by Compose, not by container scripts.
+The base image setting applies only
 to source builds with `docker-compose.build.yml`.
 Changes take effect after recreation (pull a new published image or rebuild a
 local image when changing its base).
@@ -37,7 +39,20 @@ suffixes `K`/`M` use powers of 1024, or specify an integer byte count.
 | `CLAMAV_ICAP_MEMORY_LIMIT` | 6g | Docker memory limit. |
 | `CLAMAV_ICAP_CPU_LIMIT` | 2.0 | Docker CPU limit. |
 | `CLAMAV_ICAP_TMPFS_SIZE` | 1g | Bounded scan temporary storage. |
+| `CLAMAV_ICAP_LOG_TMPFS_SIZE` | 64m | Bounded in-container `/var/log` tmpfs. |
+| `CLAMAV_ICAP_RESTART_POLICY` | unless-stopped | Docker restart policy; prefer `unless-stopped` for supervised services. |
+| `CLAMAV_ICAP_STOP_GRACE_PERIOD` | 60s | Docker shutdown grace period; keep at least 45s, preferably 60s. |
+| `CLAMAV_ICAP_PIDS_LIMIT` | 256 | Container process and thread limit; tune with workload testing. |
+| `CLAMAV_ICAP_LOG_MAX_SIZE` | 10m | Positive Docker JSON log rotation size (`k`, `m`, `g`). |
+| `CLAMAV_ICAP_LOG_MAX_FILES` | 5 | Positive number of retained Docker JSON log files. |
+| `CLAMAV_ICAP_BIND_ADDRESS` | 127.0.0.1 | Host IP; used only by the publishing override. |
+| `CLAMAV_ICAP_BIND_PORT` | 1344 | Host TCP port (1–65535; use a fixed port). Used only by the publishing override. |
 | `CLAMAV_ICAP_BASE_IMAGE` | ubuntu:26.04 | Base tag or verified digest for release builds. |
+
+Unset or empty values select the listed defaults. Bind variables alone never
+publish a port: explicitly select `docker-compose.publish.yml`. See
+[networking and host publishing](deployment.md#networking-and-host-publishing).
+Compose and Docker validate their settings separately from the runtime renderer.
 
 ## Runtime and resources
 
@@ -50,16 +65,25 @@ privileged container or Docker socket is required.
 
 The default C-ICAP worker pool is 1–2 processes with 8 threads each. All service
 processes run in the foreground and are supervised; unexpected process exit
-causes a container failure and restart. Graceful shutdown signals the children
-and allows up to 30 seconds before a forced stop. The init shim reaps orphans.
+causes a container failure; restart behavior follows the Docker restart
+policy. Graceful shutdown signals the children and allows up to 30 seconds
+before a forced stop. Keep Docker's stop grace period longer than this deadline
+(60s recommended); increasing it does not extend the internal deadline. The
+init shim reaps orphans. The PID limit counts threads as well as processes;
+review it with scanner concurrency and avoid unlimited PID limits.
 Temporary scan storage counts against container memory. Size it for actual
 concurrency, archive expansion and signature reload peaks, and benchmark your
 configuration; disk exhaustion must result in rejection by the caller.
 
 ## Logging and retention
 
-Logs stream to `docker compose logs`; Docker JSON logs rotate at 10 MiB × 5.
-ClamAV rotates its own file log at 5 MiB and C-ICAP uses periodic logrotate
-(copytruncate, which can lose a small number of records during rotation). Logs
-are on a bounded 64 MiB tmpfs. Scan filenames/metadata can be sensitive; restrict
+Logs stream to `docker compose logs`; Docker JSON logs rotate at 10 MiB × 5
+by default. The `LOG_MAX_SIZE` and `LOG_MAX_FILES` settings (with the
+`CLAMAV_ICAP_` prefix) control host-side Docker retention, not ClamAV/C-ICAP
+file rotation. ClamAV rotates its own file log at 5 MiB and C-ICAP uses periodic
+logrotate (copytruncate, which can lose a small number of records during
+rotation). The in-container log tmpfs defaults to 64 MiB, configurable via
+`CLAMAV_ICAP_LOG_TMPFS_SIZE`. Keep these limits bounded and recreate the
+container after changing them. Scan filenames/metadata can be sensitive;
+restrict
 log access. Export to an external logging system if retention is required.

@@ -41,7 +41,7 @@ for name in clamd freshclam; do
 done
 # Persistence: a marker in the database volume survives container recreation.
 docker exec "$cid" touch /var/lib/clamav/.persistence-test
-docker compose up -d --force-recreate --wait --wait-timeout 600
+docker compose up -d --no-build --pull never --force-recreate --wait --wait-timeout 600
 cid=$(docker compose ps -q clamav-icap)
 docker exec "$cid" test -f /var/lib/clamav/.persistence-test
 docker exec "$cid" rm /var/lib/clamav/.persistence-test
