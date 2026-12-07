@@ -1,125 +1,189 @@
 # ClamAV & C-ICAP Docker for Oracle ORDS
 
-A ready-to-use **Ubuntu 26.04** Docker setup running **ClamAV** (`clamd` + `freshclam`)
-and **C-ICAP** (`virus_scan` + `clamd_mod`), pre-configured with the `AVSCAN` service
-alias for **Oracle REST Data Services (ORDS)** file upload scanning.
+A Docker setup based on **Ubuntu 26.04**, running **ClamAV** (`clamd` +
+`freshclam`) and **C-ICAP**, pre-configured with the uppercase `AVSCAN` service
+for **Oracle REST Data Services (ORDS)** file upload scanning.
+
+> Before production use, validate the actual ORDS/APEX upload path. See
+> [deployment and security requirements](docs/deployment.md).
 
 ## Features
 
-- **Oracle ORDS Ready:** Exposes the uppercase `AVSCAN` ICAP service alias on
-  port `1344`.
-- **Automatic Virus Definition Updates:** Pre-loads virus definitions at build time
-  (no persistent volume required) and runs `freshclam` in the background with
-  immediate `clamd` reloads.
-- **Archive Inspection:** Scans inside `.zip` and `.rar` (`libclamunrar`) archives
-  up to `100M` per file (`200M` total scan size, configurable via environment
-  variables) and blocks password-protected archives (`AlertEncryptedArchive true`).
-- **Unified Docker Logging:** Streams all ClamAV scan verdicts (clean and infected)
-  and C-ICAP access logs directly to `docker logs`.
-- **ClamAV TCP Support:** Optionally exposes ClamAV's native TCP daemon on port `3310`.
+- **Oracle ORDS ready:** ICAP service `AVSCAN` on port `1344`.
+- **Automatic virus definition updates:** Downloads signatures on first startup,
+  checks for updates hourly by default and stores them in a persistent volume.
+- **Archive inspection:** Scans supported ZIP, RAR and other archives, with
+  configurable scan limits and alerts for supported encrypted archives and documents.
+- **Automatic health checks:** Checks scanner availability, signature freshness
+  and clean-file scanning every minute; verifies EICAR rejection at startup and
+  hourly by default.
+- **Docker logging and recovery:** View scan results using `docker compose logs`;
+  supervised service failures trigger container restart.
 
 ## Prerequisites
 
-- Docker & Docker Compose
-- At least **4 GB of available RAM** (ClamAV loads signature databases into memory
-  and temporarily doubles RAM usage during definition reloads)
+- Docker Engine and Docker Compose v2 with a Linux container backend.
+- Internet access for the image build and virus definition updates.
+- Enough available RAM for the default **6 GiB container limit** plus the host.
+  The default CPU limit is 2 CPUs. Adjust resources for your workload.
 
 ## Quick Start
 
-1. **Clone the repository:**
+1. Clone the repository (or download a source archive from [GitHub Releases](https://github.com/jariolaine/clamav-icap/releases)):
 
    ```bash
    git clone https://github.com/jariolaine/clamav-icap.git
    cd clamav-icap
    ```
 
-2. **Build and start the container:**
+2. Optionally copy the example configuration and edit `.env`:
+
+   ```bash
+   cp env.example .env
+   ```
+
+3. Build and start the container:
 
    ```bash
    docker compose up -d --build
    ```
 
-   *(The initial build downloads the ClamAV signature database into the image, which adds ~300–400 MB and takes a minute depending on your connection.)*
+   The first startup downloads virus definitions. Later starts reuse the
+   `clamav-db` volume, including after normal container recreation.
 
-3. **Check container health:**
+4. Check container health:
+
    ```bash
    docker compose ps
    ```
 
-   Wait until the status changes from `starting` to `healthy`.
+   Wait until the container changes from `starting` to `healthy`.
 
-4. **Watch scan logs in real time:**
+5. Watch scan logs in real time:
 
    ```bash
-   docker logs -f clamav-icap
+   docker compose logs -f clamav-icap
    ```
 
 ## Configuration
 
-### Environment Variables
+Copy `env.example` to `.env` to override the defaults. Recreate the container
+with `docker compose up -d` after changing environment settings.
 
 | Variable | Default | Description |
 |---|---|---|
-| `FRESHCLAM_CHECKS` | `24` | Number of times per day `freshclam` checks for virus definition updates (24 = hourly). |
-| `CLAMAV_MAX_SCAN_SIZE` | `200M` | Maximum total data size scanned per archive or container file (`MaxScanSize` in `clamd.conf`). |
-| `CLAMAV_MAX_FILE_SIZE` | `100M` | Maximum individual file size to scan (`MaxFileSize` in `clamd.conf` and `virus_scan.MaxObjectSize` in `virus_scan.conf`). |
+| `CLAMAV_ICAP_FRESHCLAM_CHECKS` | `24` | Virus definition update checks per day. |
+| `CLAMAV_ICAP_MAX_FILE_SIZE` | `100M` | Maximum individual file scan size. |
+| `CLAMAV_ICAP_MAX_SCAN_SIZE` | `200M` | Maximum total expanded data scanned per object. |
+| `CLAMAV_ICAP_LOG_CLEAN` | `true` | Log clean scans in the ClamAV log. |
+| `CLAMAV_ICAP_MEMORY_LIMIT` | `6g` | Container memory limit. |
+| `CLAMAV_ICAP_CPU_LIMIT` | `2.0` | Container CPU limit. |
+
+See the [configuration reference](docs/configuration.md) for all settings,
+including health-check intervals, signature age and scan timeouts. All settings
+use the `CLAMAV_ICAP_` prefix; runtime variable names are identical in `.env`
+and inside the container.
 
 ### Ports
 
 | Port | Service | Notes |
 |---|---|---|
 | `1344` | C-ICAP (`AVSCAN`) | ICAP endpoint for Oracle ORDS. |
-| `3310` | ClamAV (`clamd`) | Native ClamAV TCP daemon (optional). |
 
-> **Security Note:**
-> Neither C-ICAP (`1344`) nor ClamAV (`3310`) provides built-in
-> authentication. By default, `docker-compose.yml` binds both ports to `127.0.0.1`.
-> If ORDS runs in another container on the same Docker network, remove the
-> `ports:` mapping and connect directly to `clamav-icap:1344`.
+The port is bound to `127.0.0.1` by default. ICAP has no built-in authentication;
+keep it on a trusted network and never expose it to the internet. ClamAV uses a
+Unix socket internally and does not expose a native TCP listener.
 
 ## Oracle ORDS Integration
 
-Configure ORDS to send uploaded files to the C-ICAP server on port `1344`:
+For ORDS running on the Docker host, configure the ICAP server:
 
 ```bash
 ords --config /path/to/ords/config config set icap.server 127.0.0.1
 ords --config /path/to/ords/config config set icap.port 1344
 ```
 
-Restart ORDS after applying the configuration. ORDS will automatically send
-uploads to the `AVSCAN` ICAP service and reject files when C-ICAP returns
-an `X-Infection-Found` header.
+Restart ORDS. If ORDS runs in another container, connect both services to the
+same trusted private Docker network and use `clamav-icap` as the hostname.
+Remove the published port if it is not needed.
+
+> **Before production use:** Enforce a hard per-file upload limit no greater
+> than `CLAMAV_ICAP_MAX_FILE_SIZE` (100 MiB by default). Verify that ORDS/APEX accepts
+> only successfully scanned clean files and rejects or quarantines infected,
+> unscanned or failed uploads, including when the scanner is unhealthy or
+> unavailable. A healthy Docker container alone does not guarantee this.
+> Follow the [deployment release gate](docs/deployment.md#mandatory-upload-policy-production-release-gate)
+> and validate your actual ORDS/APEX integration.
 
 ## Testing & Verification
 
-### 1. Test ICAP `AVSCAN` Service
+### 1. Check the ICAP service
 
 ```bash
-docker exec clamav-icap c-icap-client -i 127.0.0.1 -p 1344 -s AVSCAN
+docker compose exec clamav-icap c-icap-client -i 127.0.0.1 -p 1344 -s AVSCAN
 ```
 
-Expected: `ICAP/1.0 200 OK`
+Expected: `ICAP/1.0 200 OK`.
 
-### 2. Test ClamAV TCP Port (`3310`)
+### 2. Check ClamAV
 
 ```bash
-docker exec clamav-icap bash -c 'exec 3<>/dev/tcp/127.0.0.1/3310 && printf "PING\n" >&3 && cat <&3'
+docker compose exec clamav-icap clamdscan --ping=1
 ```
 
-Expected: `PONG`
+Expected: `PONG`.
 
-### 3. Test Malware Detection (EICAR)
+### 3. Test malware detection (EICAR)
 
 ```bash
-docker exec clamav-icap bash -c 'printf "%s" "X5O!P%@AP[4\PZX54(P^)7CC)7}\$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!\$H+H*" > /tmp/eicar.txt && c-icap-client -i 127.0.0.1 -p 1344 -s AVSCAN -f /tmp/eicar.txt -v; rm -f /tmp/eicar.txt'
+docker compose exec clamav-icap python3 /opt/clamav-icap/scripts/probe.py
 ```
 
-Expected: Response contains `X-Infection-Found` and `VIRUS FOUND`.
+Expected: `clamd, clean ICAP verdict and EICAR rejection verified`.
+The diagnostic sends a clean file and the harmless EICAR antivirus test file.
+An EICAR detection in the logs is expected during this test.
 
-### 4. Test Archive Scanning (EICAR inside tar.gz)
+### 4. Test archive scanning
+
+With the container healthy, run from the project directory (requires Python 3
+and the `zip` utility on the host):
 
 ```bash
-docker exec clamav-icap bash -c 'printf "%s" "X5O!P%@AP[4\PZX54(P^)7CC)7}\$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!\$H+H*" > /tmp/eicar.txt && tar -czf /tmp/eicar.tar.gz -C /tmp eicar.txt && c-icap-client -i 127.0.0.1 -p 1344 -s AVSCAN -f /tmp/eicar.tar.gz -v; rm -f /tmp/eicar.txt /tmp/eicar.tar.gz'
+python3 tests/test_integration.py
 ```
 
-Expected: Response contains `X-Infection-Found` and `VIRUS FOUND`.
+This also verifies clean and EICAR-containing archives, including nested ZIP
+and TAR.GZ archives. Run the suite in a test environment, not as routine
+production monitoring. See [testing documentation](docs/testing.md) for more.
+
+## Understanding Health Checks
+
+Routine health checks run every minute without EICAR. Startup and hourly
+self-tests deliberately submit EICAR, so an expected detection can appear in
+the logs alongside `[SELFTEST]` messages. External detections remain logged.
+
+If the container stays unhealthy, inspect `docker compose logs --tail=150 clamav-icap`
+and follow the [health-check troubleshooting guide](docs/health-checks.md).
+Do not disable health checks or ignore unexpected detections.
+
+## Updating
+
+Review the [release notes](https://github.com/jariolaine/clamav-icap/releases),
+back up your configuration, block uploads during maintenance and rebuild:
+
+```bash
+docker compose up -d --build --force-recreate
+```
+
+Verify health and actual ORDS upload acceptance/rejection before reopening
+uploads. `docker compose down` preserves the virus definition volume;
+`docker compose down -v` deletes it. Avoid `-v` during routine maintenance.
+
+## Documentation
+
+- [Configuration reference](docs/configuration.md)
+- [Health checks and troubleshooting](docs/health-checks.md)
+- [Deployment and security requirements](docs/deployment.md)
+- [Testing and release validation](docs/testing.md)
+- [Verification status](docs/verification.md)
+- [Release notes](https://github.com/jariolaine/clamav-icap/releases) · [Security policy](SECURITY.md) · [MIT License](LICENSE)

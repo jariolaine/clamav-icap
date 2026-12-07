@@ -1,0 +1,74 @@
+name: Container vulnerability report
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '15 4 * * 1'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  scan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image with refreshed base
+        run: docker build --pull -t clamav-icap:security .
+      - name: Generate CycloneDX SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: clamav-icap:security
+          format: cyclonedx
+          output: sbom.cdx.json
+          exit-code: '0'
+          cache: 'false'
+      - name: Report all known vulnerabilities, including unfixed
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: clamav-icap:security
+          scanners: vuln
+          format: json
+          output: vulnerabilities.json
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: 'false'
+          exit-code: '0'
+          skip-setup-trivy: 'true'
+          cache: 'false'
+      - name: Block fixable high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: clamav-icap:security
+          scanners: vuln
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: 'true'
+          skip-setup-trivy: 'true'
+          cache: 'false'
+      - name: Upload CycloneDX SBOM
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-sbom
+          path: sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload vulnerability report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-vulnerabilities
+          path: vulnerabilities.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Security summary
+        if: always()
+        run: |
+          printf '## Container security checks: %s\n' '${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
+          printf 'See the SBOM and vulnerability report artifacts. The blocking policy is fixable HIGH/CRITICAL vulnerabilities.\n' >> "$GITHUB_STEP_SUMMARY"
