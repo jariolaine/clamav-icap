@@ -1,0 +1,75 @@
+# Testing and release validation
+
+[Back to README](../README.md)
+
+Host-side tests are standard-library Python (no pip dependencies).
+
+```bash
+python3 -m unittest discover -s tests -p test_unit.py -v
+bash -n scripts/entrypoint.sh
+bash -n tests/test_operations.sh
+shellcheck scripts/entrypoint.sh tests/test_operations.sh  # if installed
+```
+
+With a healthy container running:
+
+```bash
+python3 tests/test_integration.py  # install zip for encrypted ZIP fixture
+```
+
+To validate limit behavior, use a **disposable** deployment with small limits.
+Do not run this against the production scanner; the fixed host port requires
+stopping any other instance first. Run the operations suite only with a single
+scanner replica.
+
+```bash
+CLAMAV_ICAP_MAX_FILE_SIZE=1M CLAMAV_ICAP_MAX_SCAN_SIZE=2M \
+  docker compose up -d --force-recreate --wait --wait-timeout 1500
+TEST_FILE_LIMIT_BYTES=1048576 TEST_SCAN_LIMIT_BYTES=2097152 \
+  python3 tests/test_integration.py
+CLAMAV_ICAP_MAX_FILE_SIZE=1M CLAMAV_ICAP_MAX_SCAN_SIZE=2M \
+  ALLOW_DESTRUCTIVE_TESTS=yes tests/test_operations.sh
+```
+
+The limit suite expects an explicit blocked ICAP response. If the installed
+module instead passes the object or returns an ambiguous error, the suite must
+fail; do not weaken the assertion to make it green. The operations suite kills
+clamd and freshclam to verify supervisor-triggered restarts, checks that the
+signature volume survives container recreation and rejects malformed settings.
+Additional acceptance testing: RAR archives, encrypted PDF, malformed archives,
+scan timeouts, temporarily unresponsive engine, stale signatures, signature
+reload under load, resource exhaustion, graceful shutdown, and the actual
+ORDS/APEX upload outcome for every case. These require real binaries/fixtures
+and are not claimed as executed.
+
+## GitHub Actions
+
+All jobs use GitHub-hosted Ubuntu 26.04 runners and read-only repository
+permissions. Action references use full commit SHAs with release comments;
+Dependabot proposes weekly GitHub Actions and Docker dependency updates.
+Review those updates rather than automatically merging them. Check the
+ARG-based Ubuntu image default manually if Dependabot cannot resolve it.
+
+CI runs unit, Bash, ShellCheck, Compose and actionlint checks on pushes, pull
+requests and manual dispatch. The actionlint 1.7.12 archive is verified against
+its published SHA-256 checksum before execution. Its temporary runner-label
+exception is limited to Ubuntu 26.04; update the version and checksum together.
+After unit checks succeed, pull requests and non-main pushes build the Docker
+image without starting it. Main pushes and manual dispatch instead build and
+run the full integration/operations suite. Superseded runs are cancelled.
+Container diagnostics are uploaded for seven days and the disposable deployment
+is removed even if a test fails (subject to runner availability and timeouts).
+Cold CI runners can hit ClamAV CDN limits. Use a compliant internal mirror or a
+persistent runner/database cache if necessary.
+
+The security workflow runs weekly, on main pushes and on manual dispatch. It
+refreshes the base image, exports a CycloneDX SBOM, reports all vulnerability
+severities including unfixed findings, and fails on fixable high/critical
+vulnerabilities. It installs Trivy once and reuses it for subsequent scans,
+without cross-run Trivy caches. Reports are uploaded even when the vulnerability
+gate fails and retained for 30 days. Missing reports fail the workflow. Review
+unfixed findings separately; a green gate is not proof of a vulnerability-free
+image. Pin the base-image digest under your release process; the default tag is
+mutable.
+
+See also the [deployment release gate](deployment.md#mandatory-upload-policy-production-release-gate) and [verification status](verification.md).
