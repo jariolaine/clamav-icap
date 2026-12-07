@@ -41,25 +41,58 @@ jobs:
         run: |
           printf '## Unit and static checks: %s\n' '${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
 
-  build:
+  build-platform:
     needs: unit
     # The integration job builds its own image on main pushes/manual runs.
     if: github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-26.04
+          - architecture: arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Validate container build
-        run: docker compose -f docker-compose.yml -f docker-compose.build.yml build --pull
+        env:
+          ARCH: ${{ matrix.architecture }}
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.build.yml build --pull
+          [[ $(docker image inspect clamav-icap:local --format '{{.Os}}/{{.Architecture}}') == "linux/$ARCH" ]]
+
+  # Keep a single stable required check for branch protection.
+  build:
+    needs: [unit, build-platform]
+    if: always() && github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require both platform builds
+        env:
+          UNIT_RESULT: ${{ needs.unit.result }}
+          BUILD_RESULT: ${{ needs.build-platform.result }}
+        run: '[[ "$UNIT_RESULT" == success && "$BUILD_RESULT" == success ]]'
 
   integration:
     needs: unit
     # Cold CDN downloads may be rate-limited on shared CI runners. Run manually
     # or for pushes on the repository's main branch (not untrusted PRs).
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-26.04
+          - architecture: arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml
@@ -72,7 +105,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Build container
-        run: docker compose build --pull
+        env:
+          ARCH: ${{ matrix.architecture }}
+        run: |
+          docker compose build --pull
+          [[ $(docker image inspect clamav-icap:local --format '{{.Os}}/{{.Architecture}}') == "linux/$ARCH" ]]
       - name: Start disposable deployment
         run: docker compose up -d --no-build --pull never --wait --wait-timeout 1500
       - name: ICAP integration tests
@@ -97,11 +134,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: integration-diagnostics
+          name: integration-diagnostics-${{ matrix.architecture }}
           path: ci-diagnostics/
           if-no-files-found: error
           retention-days: 7
       - name: Integration summary
         if: always()
         run: |
-          printf '## Integration checks: %s\nSee the integration-diagnostics artifact for container logs.\n' '${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
+          printf '## Integration checks: %s\nSee the architecture-specific integration-diagnostics artifact for container logs.\n' '${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"

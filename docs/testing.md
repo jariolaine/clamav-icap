@@ -46,9 +46,11 @@ and are not claimed as executed.
 
 ## GitHub Actions
 
-CI and security jobs use GitHub-hosted Ubuntu 26.04 runners and read-only
-repository permissions. The [release workflow](releasing.md) has additional
-job-scoped permissions for GHCR and attestations. Action references use full commit SHAs with release comments;
+CI and security jobs use native GitHub-hosted `ubuntu-26.04` (AMD64) and
+`ubuntu-26.04-arm` (ARM64) runners and read-only repository permissions.
+The unit/static job runs on AMD64. The [release workflow](releasing.md) has
+additional job-scoped permissions for GHCR and attestations. Action references
+use full commit SHAs with release comments;
 Dependabot proposes weekly GitHub Actions and Docker dependency updates.
 Review those updates rather than automatically merging them. Check the
 ARG-based Ubuntu image default manually if Dependabot cannot resolve it.
@@ -56,19 +58,24 @@ ARG-based Ubuntu image default manually if Dependabot cannot resolve it.
 CI runs unit, Bash, ShellCheck, Compose and actionlint checks on pushes, pull
 requests and manual dispatch. The actionlint 1.7.12 archive is verified against
 its published SHA-256 checksum before execution. Its temporary runner-label
-exception is limited to Ubuntu 26.04; update the version and checksum together.
+exceptions are limited to the two Ubuntu 26.04 runner labels; update the
+version and checksum together.
 CI validates both Compose configurations and uses the source-build override,
 not the published image. After unit checks succeed, pull requests and non-main
-pushes build the Docker image without starting it. Main pushes and manual dispatch instead build and
-run the full integration/operations suite. Superseded runs are cancelled.
-Container diagnostics are uploaded for seven days and the disposable deployment
-is removed even if a test fails (subject to runner availability and timeouts).
+pushes build both native Docker images without starting them. The aggregate
+`build` status check requires both builds and the unit job to succeed, preserving
+existing branch protection rules. Main pushes and manual dispatch instead build
+and run the full integration/operations suite on both architectures. Superseded
+runs are cancelled. Architecture-specific container diagnostics are uploaded
+for seven days and the disposable deployment is removed even if a test fails
+(subject to runner availability and timeouts).
 Cold CI runners can hit ClamAV CDN limits. Use a compliant internal mirror or a
 persistent runner/database cache if necessary.
 
 The security workflow runs weekly, on main pushes and on manual dispatch. It
-refreshes the base image, exports a CycloneDX SBOM, reports all vulnerability
-severities including unfixed findings, and fails on fixable high/critical
+refreshes the base image on each architecture, exports a CycloneDX SBOM per
+platform, reports all vulnerability severities including unfixed findings,
+and fails on fixable high/critical
 vulnerabilities. It installs Trivy once and reuses it for subsequent scans,
 without cross-run Trivy caches. Reports are uploaded even when the vulnerability
 gate fails and retained for 30 days. Missing reports fail the workflow. Review
@@ -77,7 +84,8 @@ image. Pin the base-image digest under your release process; the default tag is
 mutable.
 
 Stable release publication repeats unit, integration, recovery and vulnerability
-checks on the exact candidate image, before attestation and tag promotion. See
+checks on each exact candidate image. Both native builds must succeed before
+the index is assembled, attested and promoted to release tags. See
 [releasing](releasing.md) for registry permissions and release procedures.
 
 See also the [deployment release gate](deployment.md#mandatory-upload-policy-production-release-gate) and [verification status](verification.md).
