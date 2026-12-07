@@ -2,42 +2,59 @@
 
 [Back to README](../README.md)
 
-Host-side tests are standard-library Python (no pip dependencies).
+Host-side tests use standard-library Python (no pip dependencies). The Compose
+model suite also requires Docker Compose v2.
 
 ```bash
 python3 -m unittest discover -s tests -p test_unit.py -v
+python3 tests/test_compose.py
 bash -n scripts/entrypoint.sh
 bash -n tests/test_operations.sh
 shellcheck scripts/entrypoint.sh tests/test_operations.sh  # if installed
 ```
 
-With a healthy container running:
+The Compose model suite checks all four file combinations, verifies that bind
+variables cannot publish ports by themselves, and tests defaults and custom
+settings without creating containers. For the host-side ICAP suite, start a
+healthy disposable container with the publishing override selected:
 
 ```bash
 python3 tests/test_integration.py  # install zip for encrypted ZIP fixture
+# For a different mapped endpoint: ICAP_HOST=127.0.0.1 ICAP_PORT=2344 python3 tests/test_integration.py
 ```
 
 To validate limit behavior, use a **disposable** deployment with small limits.
-Do not run this against the production scanner; the fixed host port requires
-stopping any other instance first. Run the operations suite only with a single
-scanner replica.
+Do not run this against the production scanner. Use a separate Compose project
+and free localhost port to avoid conflicts. Run the operations suite only with
+a single disposable scanner replica and keep the same file selection for all
+commands. The example uses the default localhost port and expects it to be free.
 
 ```bash
-export COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml
+export COMPOSE_PATH_SEPARATOR=:
+export COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml:docker-compose.publish.yml
+export COMPOSE_PROJECT_NAME=clamav-icap-test
+export CLAMAV_ICAP_BIND_ADDRESS=127.0.0.1 CLAMAV_ICAP_BIND_PORT=1344
+export ICAP_HOST=127.0.0.1 ICAP_PORT=1344
+export CLAMAV_ICAP_RESTART_POLICY=unless-stopped
 docker compose build --pull
 CLAMAV_ICAP_MAX_FILE_SIZE=1M CLAMAV_ICAP_MAX_SCAN_SIZE=2M \
   docker compose up -d --no-build --pull never --force-recreate --wait --wait-timeout 1500
 TEST_FILE_LIMIT_BYTES=1048576 TEST_SCAN_LIMIT_BYTES=2097152 \
   python3 tests/test_integration.py
 CLAMAV_ICAP_MAX_FILE_SIZE=1M CLAMAV_ICAP_MAX_SCAN_SIZE=2M \
-  ALLOW_DESTRUCTIVE_TESTS=yes tests/test_operations.sh
+  ALLOW_DESTRUCTIVE_TESTS=yes bash tests/test_operations.sh
+# Only for this disposable test project:
+docker compose down -v
 ```
 
 The limit suite expects an explicit blocked ICAP response. If the installed
 module instead passes the object or returns an ambiguous error, the suite must
 fail; do not weaken the assertion to make it green. The operations suite kills
-clamd and freshclam to verify supervisor-triggered restarts, checks that the
-signature volume survives container recreation and rejects malformed settings.
+clamd and freshclam to verify named supervisor-triggered restarts, verifies
+actual log prefixes and a blocked EICAR request claiming to be a routine
+health check, tests graceful shutdown, checks that the signature volume
+survives container recreation and rejects malformed settings. Unit tests
+exercise log formatting, output forwarding, exit status and signal handling.
 Additional acceptance testing: RAR archives, encrypted PDF, malformed archives,
 scan timeouts, temporarily unresponsive engine, stale signatures, signature
 reload under load, resource exhaustion, graceful shutdown, and the actual
@@ -60,8 +77,9 @@ requests and manual dispatch. The actionlint 1.7.12 archive is verified against
 its published SHA-256 checksum before execution. Its temporary runner-label
 exceptions are limited to the two Ubuntu 26.04 runner labels; update the
 version and checksum together.
-CI validates both Compose configurations and uses the source-build override,
-not the published image. After unit checks succeed, pull requests and non-main
+CI validates all Compose file combinations and uses the source-build override,
+not the published image. Native integration jobs select the publishing override
+explicitly for host-side tests. After unit checks succeed, pull requests and non-main
 pushes build both native Docker images without starting them. The aggregate
 `build` status check requires both builds and the unit job to succeed, preserving
 existing branch protection rules. Main pushes and manual dispatch instead build
@@ -84,7 +102,8 @@ image. Pin the base-image digest under your release process; the default tag is
 mutable.
 
 Stable release publication repeats unit, integration, recovery and vulnerability
-checks on each exact candidate image. Both native builds must succeed before
+checks on each exact candidate image, with the publishing override enabled for
+host-side tests (without the source-build override). Both native builds must succeed before
 the index is assembled, attested and promoted to release tags. See
 [releasing](releasing.md) for registry permissions and release procedures.
 

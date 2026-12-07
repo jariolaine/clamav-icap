@@ -27,6 +27,7 @@ jobs:
       attestations: write
       artifact-metadata: write
     env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.publish.yml
       CLAMAV_ICAP_IMAGE: clamav-icap:release-candidate
       CLAMAV_ICAP_MAX_FILE_SIZE: 1M
       CLAMAV_ICAP_MAX_SCAN_SIZE: 2M
@@ -50,7 +51,7 @@ jobs:
           bash -n scripts/entrypoint.sh
           bash -n tests/test_operations.sh
           shellcheck scripts/entrypoint.sh tests/test_operations.sh
-          docker compose config --quiet
+          python3 tests/test_compose.py
       - name: Build release candidate
         env:
           VERSION: ${{ steps.meta.outputs.version }}

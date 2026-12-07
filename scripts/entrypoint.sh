@@ -2,7 +2,13 @@
 set -Eeuo pipefail
 ROOT=/opt/clamav-icap
 pids=()
-log() { printf '[init] %s\n' "$*"; }
+declare -A process_names=()
+log() { printf '[INIT] %s\n' "$*"; }
+supervisor_log() { printf '[SUPERVISOR] %s\n' "$*"; }
+register() {
+  pids+=("$1")
+  process_names["$1"]=$2
+}
 
 # Called indirectly by the EXIT trap.
 # shellcheck disable=SC2317,SC2329
@@ -11,7 +17,7 @@ cleanup() {
   trap - EXIT
   trap '' TERM INT
   if ((${#pids[@]})); then
-    log 'Stopping managed processes'
+    supervisor_log 'Stopping managed processes'
     kill -TERM "${pids[@]}" 2>/dev/null || true
     deadline=$((SECONDS + 30))
     while (( SECONDS < deadline )); do
@@ -25,6 +31,7 @@ cleanup() {
     kill -KILL "${pids[@]}" 2>/dev/null || true
     wait || true
   fi
+  supervisor_log "Container exiting with status=$rc"
   exit "$rc"
 }
 trap cleanup EXIT
@@ -57,15 +64,23 @@ has_db() {
 }
 if ! has_db main || ! has_db daily || ! has_db bytecode; then
   log 'Initializing missing signature databases (network required)'
-  as_clamav timeout --kill-after=10 "$CLAMAV_ICAP_INITIAL_UPDATE_TIMEOUT" \
+  as_clamav python3 "$ROOT/scripts/log_process.py" FRESHCLAM timeout --kill-after=10 "$CLAMAV_ICAP_INITIAL_UPDATE_TIMEOUT" \
     freshclam --stdout --config-file=/etc/clamav/freshclam-init.conf &
   update_pid=$!
-  pids+=("$update_pid")
-  wait "$update_pid"
-  pids=()
+  register "$update_pid" initial-update
+  if wait "$update_pid"; then
+    pids=()
+    unset "process_names[$update_pid]"
+  else
+    rc=$?
+    supervisor_log "ERROR: process=initial-update pid=$update_pid exit_status=$rc"
+    exit "$rc"
+  fi
   for database in main daily bytecode; do
     has_db "$database" || { log "Missing database: $database"; exit 1; }
   done
+else
+  log 'Existing signature databases found'
 fi
 
 touch /var/log/clamav/clamd.log
@@ -73,22 +88,29 @@ chown clamav:clamav /var/log/clamav/clamd.log
 for file in /var/log/c-icap/{access,server}.log; do
   touch "$file"; chown c-icap:c-icap "$file"
 done
-as_clamav tail -n 0 -F /var/log/clamav/clamd.log &
-pids+=("$!")
-as_icap tail -n 0 -F /var/log/c-icap/{access,server}.log &
-pids+=("$!")
+# Keep clamd's bounded raw file for file-only messages, but do not mirror
+# the same foreground detections twice to Docker.
+# Separate, quiet followers preserve ICAP access and server records.
+as_icap python3 "$ROOT/scripts/log_process.py" ICAP-ACCESS tail -q -n +1 -F /var/log/c-icap/access.log &
+register "$!" icap-access-log
+as_icap python3 "$ROOT/scripts/log_process.py" ICAP-SERVER tail -q -n +1 -F /var/log/c-icap/server.log &
+register "$!" icap-server-log
 
 log 'Starting clamd in foreground'
-as_clamav clamd --foreground &
-clamd_pid=$!
-pids+=("$clamd_pid")
+as_clamav python3 "$ROOT/scripts/log_process.py" CLAMD clamd --foreground &
+register "$!" clamd
 
 wait_ready() {
   local name=$1 deadline=$((SECONDS + CLAMAV_ICAP_STARTUP_TIMEOUT)) pid
   shift
   while (( SECONDS < deadline )); do
     for pid in "${pids[@]}"; do
-      kill -0 "$pid" 2>/dev/null || { log "A managed process exited during $name readiness"; return 1; }
+      if ! kill -0 "$pid" 2>/dev/null; then
+        local rc=0
+        wait "$pid" || rc=$?
+        supervisor_log "ERROR: process=${process_names[$pid]} pid=$pid exit_status=$rc during=$name-readiness"
+        return 1
+      fi
     done
     if "$@"; then return 0; fi
     sleep 2
@@ -109,33 +131,43 @@ wait_ready clamd clamd_ready
 log 'ClamAV is ready'
 
 log 'Starting freshclam in foreground'
-as_clamav freshclam --daemon --foreground --stdout &
-pids+=("$!")
+as_clamav python3 "$ROOT/scripts/log_process.py" FRESHCLAM freshclam --daemon --foreground --stdout &
+register "$!" freshclam
 log 'Starting C-ICAP in foreground'
-as_icap c-icap -N -D &
-pids+=("$!")
+as_icap python3 "$ROOT/scripts/log_process.py" ICAP c-icap -N -D &
+register "$!" c-icap
 wait_ready ICAP timeout 25 python3 "$ROOT/scripts/health.py" startup
 
 # Periodic full antivirus self-test; supervised alongside the other services.
 python3 "$ROOT/scripts/health.py" worker &
-pids+=("$!")
+register "$!" selftest-worker
 
 # Internal log rotation complements Docker log rotation. A bounded tmpfs also
 # limits damage if a process writes faster than the rotation interval.
-as_icap bash -e -c '
+log 'Starting internal C-ICAP log rotation worker'
+as_icap python3 "$ROOT/scripts/log_process.py" LOGROTATE bash -e -c '
   trap "exit 0" TERM INT
   while true; do
     logrotate -s /run/c-icap/logrotate.status /opt/clamav-icap/config/logrotate.conf
     sleep 60 & wait $!
   done
 ' &
-pids+=("$!")
+register "$!" logrotate
 
-log 'All services passed startup checks; monitoring processes'
+log 'All services passed startup checks'
+supervisor_log 'Monitoring managed processes'
 # Any managed process exit, even with status 0, is unexpected in service mode.
-set +e
-wait -n "${pids[@]}"
-rc=$?
-set -e
-log "ERROR: managed process exited (status $rc); restarting container via Docker policy"
-exit 1
+# Poll registered children so a process exiting before wait cannot be missed.
+# Bash reaps background children and retains their status for wait.
+while true; do
+  for pid in "${pids[@]}"; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      rc=0
+      wait "$pid" || rc=$?
+      supervisor_log "ERROR: process=${process_names[$pid]} pid=$pid exit_status=$rc"
+      supervisor_log 'Unexpected exit; restart follows Docker policy'
+      exit 1
+    fi
+  done
+  sleep 1
+done

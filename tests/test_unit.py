@@ -3,6 +3,8 @@ import io
 import pathlib
 import re
 import socket
+import subprocess
+import signal
 import sys
 import tempfile
 import threading
@@ -14,6 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import configure
 import probe
 import health
+import log_process
 
 
 class ConfigTests(unittest.TestCase):
@@ -22,6 +25,8 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(result["MAX_FILE"], 100 * configure.MIB)
         self.assertEqual(result["MAX_SCAN"], 200 * configure.MIB)
         self.assertEqual(result["CHECKS"], 24)
+        self.assertEqual(result["LOG_CLEAN"], "no")
+        self.assertEqual(configure.settings({"CLAMAV_ICAP_LOG_CLEAN": "true"})["LOG_CLEAN"], "yes")
 
     def test_namespaced_custom_settings(self):
         env = {"CLAMAV_ICAP_MAX_FILE_SIZE": "12M", "CLAMAV_ICAP_MAX_SCAN_SIZE": "24M",
@@ -74,19 +79,22 @@ class ConfigTests(unittest.TestCase):
             configure.configure(dest, base, {})
             self.assertEqual(result, (dest / "c-icap/c-icap.conf").read_text())
             self.assertIn("MaxFileSize 104857600", (dest / "clamav/clamd.conf").read_text())
+            self.assertIn("LogClean no", (dest / "clamav/clamd.conf").read_text())
 
 
 class ComposeConfigTests(unittest.TestCase):
     def test_namespaced_compose_settings_match_example(self):
         compose = (ROOT / "docker-compose.yml").read_text()
         build = (ROOT / "docker-compose.build.yml").read_text()
-        variables = re.findall(r"\$\{([A-Z_]+):-([^}]+)\}", compose + build)
+        publish = (ROOT / "docker-compose.publish.yml").read_text()
+        variables = re.findall(r"\$\{([A-Z_]+):-([^}]+)\}", compose + build + publish)
         self.assertTrue(variables)
         self.assertTrue(all(name.startswith("CLAMAV_ICAP_") for name, _ in variables))
-        self.assertEqual((compose + build).count("${"), len(variables))
+        self.assertEqual((compose + build + publish).count("${"), len(variables))
         example = dict(line.split("=", 1) for line in
                        (ROOT / "env.example").read_text().splitlines()
                        if line.strip() and not line.startswith("#"))
+        self.assertEqual(example.pop("COMPOSE_PATH_SEPARATOR"), ":")
         self.assertEqual(dict(variables), example)
         self.assertNotRegex(compose, r"(?m)^\s*container_name\s*:")
 
@@ -115,6 +123,65 @@ class ComposeConfigTests(unittest.TestCase):
         self.assertIn("pull_policy: never", build)
         self.assertIn("build:", build)
         self.assertNotIn("ghcr.io", build)
+
+    def test_host_port_publishing_is_opt_in(self):
+        for name in ("docker-compose.yml", "docker-compose.build.yml"):
+            self.assertNotRegex((ROOT / name).read_text(), r"(?m)^\s*ports\s*:")
+        publish = (ROOT / "docker-compose.publish.yml").read_text()
+        self.assertIn("target: 1344", publish)
+        self.assertIn('host_ip: "${CLAMAV_ICAP_BIND_ADDRESS:-127.0.0.1}"', publish)
+        self.assertIn('published: "${CLAMAV_ICAP_BIND_PORT:-1344}"', publish)
+
+
+class LogProcessTests(unittest.TestCase):
+    def command(self, code):
+        return [sys.executable, str(ROOT / "scripts/log_process.py"), "CLAMD",
+                sys.executable, "-u", "-c", code]
+
+    def test_access_claims_preserve_raw_verdicts(self):
+        for marker, category in (("routine-clean", " [HEALTHCHECK-CLAIM]"),
+                                 ("startup-clean", " [SELFTEST-CLAIM]"),
+                                 ("startup-eicar", " [SELFTEST-CLAIM]"),
+                                 ("scheduled-clean", " [SELFTEST-CLAIM]"),
+                                 ("scheduled-eicar", " [SELFTEST-CLAIM]"),
+                                 ("manual-clean", " [MANUAL-CHECK-CLAIM]"),
+                                 ("manual-eicar", " [MANUAL-CHECK-CLAIM]"),
+                                 ("-", ""), ("other", "")):
+            for verdict in ("204 action=passed virus=-", "200 action=blocked virus=Eicar-Test-Signature"):
+                with self.subTest(marker=marker, verdict=verdict):
+                    raw = f"127.0.0.1 RESPMOD {verdict} check={marker}\n".encode()
+                    self.assertEqual(log_process.format_line("ICAP-ACCESS", raw),
+                                     ("[ICAP-ACCESS]" + category + " ").encode() + raw)
+        self.assertEqual(log_process.format_line("CLAMD", b"virus FOUND\n"), b"[CLAMD] virus FOUND\n")
+
+    def test_preserves_stdout_stderr_and_exit_status(self):
+        result = subprocess.run(self.command("import sys; print('one'); print('two', file=sys.stderr); sys.exit(7)"),
+                                capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 7)
+        self.assertEqual(result.stdout, b"[CLAMD] one\n[CLAMD] two\n")
+
+    def test_signal_forwarding(self):
+        code = ("import signal, sys; "
+                "signal.signal(signal.SIGTERM, lambda *_: sys.exit(23)); "
+                "print('ready'); signal.pause()")
+        with subprocess.Popen(self.command(code), stdout=subprocess.PIPE) as proc:
+            try:
+                import select
+                self.assertTrue(select.select([proc.stdout], [], [], 5)[0])
+                self.assertEqual(proc.stdout.readline(), b"[CLAMD] ready\n")
+                proc.send_signal(signal.SIGTERM)
+                self.assertEqual(proc.wait(timeout=5), 23)
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=5)
+
+    def test_child_exit_not_hidden_by_descendant_pipe(self):
+        code = ("import subprocess, sys; "
+                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)']); "
+                "sys.exit(9)")
+        result = subprocess.run(self.command(code), capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 9)
 
 
 class ProbeTests(unittest.TestCase):
