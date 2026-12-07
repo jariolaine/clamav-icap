@@ -89,6 +89,7 @@ docker compose -f docker-compose.yml -f docker-compose.publish.yml up -d
 Or, for a standalone Linux Compose project, set these values in `.env`:
 
 ```dotenv
+COMPOSE_PATH_SEPARATOR=:
 COMPOSE_FILE=docker-compose.yml:docker-compose.publish.yml
 CLAMAV_ICAP_BIND_ADDRESS=127.0.0.1
 CLAMAV_ICAP_BIND_PORT=2344
@@ -96,8 +97,10 @@ CLAMAV_ICAP_BIND_PORT=2344
 
 Then use `docker compose up -d`. The example maps host port 2344 to container
 port 1344. Use the actual host address and port in ORDS. `COMPOSE_FILE` is a
-standard Compose control variable, not a container environment variable; use
-semicolon-separated file paths on Windows by default. Do not select the
+standard Compose control variable, not a container environment variable.
+`env.example` explicitly sets `COMPOSE_PATH_SEPARATOR=:` for relative file
+paths on all platforms; Windows otherwise defaults to `;`. For absolute
+Windows drive-letter paths, use repeated `-f` options instead. Do not select the
 publishing override merely to set bind variables: they have no effect without
 it. With the override selected, empty bind variables use the localhost/1344
 defaults, not an unpublished or randomly assigned port. Use a valid local IP
@@ -128,8 +131,8 @@ The default Compose file pulls a published GHCR image. For local builds, use
 both Compose files explicitly (or set `COMPOSE_FILE` for a development shell):
 
 ```bash
+export COMPOSE_PATH_SEPARATOR=:
 export COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml
-# Windows uses a semicolon as its default COMPOSE_FILE path separator.
 docker compose build --pull
 docker compose up -d --no-build --pull never
 ```

@@ -49,11 +49,12 @@ def clean_check(kind, freshness=True):
 
 
 def full_test(kind, path=STATE):
+    print(f'[SELFTEST] phase={kind} status=RUNNING', flush=True)
     try:
         # Preserve startup's allowance for freshclam to refresh cached signatures;
         # routine health and scheduled tests always enforce freshness.
         clean_check(kind, freshness=(kind != 'startup'))
-        print(f'[SELFTEST] {kind}: clean file accepted; submitting harmless EICAR '
+        print(f'[SELFTEST] phase={kind} clean=PASS; submitting harmless EICAR '
               '(a virus detection in the next scan is expected)', flush=True)
         probe.require_blocked(probe.scan(probe.EICAR, check_kind=f'{kind}-eicar'), 'Eicar')
         stamp(path)
@@ -62,7 +63,7 @@ def full_test(kind, path=STATE):
         # the underlying detection or accept a stale successful verdict.
         path.unlink(missing_ok=True)
         raise
-    print(f'[SELFTEST] {kind}: PASS - expected EICAR rejection verified', flush=True)
+    print(f'[SELFTEST] phase={kind} status=PASS - expected EICAR rejection verified', flush=True)
 
 
 def routine(max_age, success_log=False, path=STATE):
@@ -71,7 +72,7 @@ def routine(max_age, success_log=False, path=STATE):
     if elapsed > max_age:
         raise probe.ProbeError(f'Full self-test overdue ({elapsed:.0f}s; maximum {max_age}s)')
     if success_log:
-        print(f'[HEALTH] PASS - clean scan, fresh signatures, self-test age {elapsed:.0f}s')
+        print(f'[HEALTHCHECK] status=PASS clean=PASS signatures=FRESH selftest_age_seconds={elapsed:.0f}')
 
 
 def worker(interval, path=STATE):
@@ -85,7 +86,7 @@ def worker(interval, path=STATE):
         try:
             full_test('scheduled', path)
         except ERRORS as error:
-            print(f'[SELFTEST] scheduled: FAIL - {error}', file=sys.stderr, flush=True)
+            print(f'[SELFTEST] phase=scheduled status=FAIL - {error}', file=sys.stderr, flush=True)
             # Remain unhealthy until a complete retry passes. Avoid restart loops
             # during transient update failures; unexpected worker exit is supervised.
             delay = min(interval, 60)
@@ -106,7 +107,8 @@ def main():
         else:
             worker(interval)
     except ERRORS as error:
-        print(f'[{"HEALTH" if args.mode == "routine" else "SELFTEST"}] FAIL - {error}',
+        label = "[HEALTHCHECK]" if args.mode == "routine" else f"[SELFTEST] phase={args.mode}"
+        print(f'{label} status=FAIL - {error}',
               file=sys.stderr, flush=True)
         return 1
     return 0

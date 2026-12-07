@@ -56,7 +56,7 @@ def settings(env):
         raise ValueError("CLAMAV_ICAP_MAX_SCAN_SIZE must be >= CLAMAV_ICAP_MAX_FILE_SIZE")
     if values["QUEUE"] < 2 * values["THREADS"]:
         raise ValueError("CLAMAV_ICAP_MAX_QUEUE must be at least twice CLAMAV_ICAP_MAX_THREADS")
-    clean = (env.get("CLAMAV_ICAP_LOG_CLEAN") or "true").lower()
+    clean = (env.get("CLAMAV_ICAP_LOG_CLEAN") or "false").lower()
     if clean not in {"true", "false"}:
         raise ValueError("CLAMAV_ICAP_LOG_CLEAN must be true or false")
     values["LOG_CLEAN"] = "yes" if clean == "true" else "no"

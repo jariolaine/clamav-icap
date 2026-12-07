@@ -80,7 +80,7 @@ with `docker compose up -d` after changing environment settings.
 | `CLAMAV_ICAP_FRESHCLAM_CHECKS` | `24` | Virus definition update checks per day. |
 | `CLAMAV_ICAP_MAX_FILE_SIZE` | `100M` | Maximum individual file scan size. |
 | `CLAMAV_ICAP_MAX_SCAN_SIZE` | `200M` | Maximum total expanded data scanned per object. |
-| `CLAMAV_ICAP_LOG_CLEAN` | `true` | Log clean scans in the ClamAV log. |
+| `CLAMAV_ICAP_LOG_CLEAN` | `false` | Also log clean scans in ClamAV (ICAP access verdicts are always retained). |
 | `CLAMAV_ICAP_MEMORY_LIMIT` | `6g` | Container memory limit. |
 | `CLAMAV_ICAP_CPU_LIMIT` | `2.0` | Container CPU limit. |
 
@@ -104,9 +104,10 @@ uses a Unix socket internally and does not expose a native TCP listener.
 ## Oracle ORDS Integration
 
 For ORDS running on the Docker host, first enable host publishing. In `.env`,
-set (or uncomment) the following line for standalone Linux deployments:
+set (or uncomment) the following lines for standalone deployments:
 
 ```dotenv
+COMPOSE_PATH_SEPARATOR=:
 COMPOSE_FILE=docker-compose.yml:docker-compose.publish.yml
 ```
 
@@ -177,7 +178,10 @@ production monitoring. See [testing documentation](docs/testing.md) for more.
 
 Routine health checks run every minute without EICAR. Startup and hourly
 self-tests deliberately submit EICAR, so an expected detection can appear in
-the logs alongside `[SELFTEST]` messages. External detections remain logged.
+the logs alongside `[SELFTEST]` messages. Routine ICAP requests carry a
+`[HEALTHCHECK-CLAIM]` label; this marker is not authentication or proof that
+the complete health check passed. External detections and ICAP verdicts remain
+logged. See the [logging reference](docs/logging.md).
 
 If the container stays unhealthy, inspect `docker compose logs --tail=150 clamav-icap`
 and follow the [health-check troubleshooting guide](docs/health-checks.md).
@@ -208,6 +212,7 @@ uploads. `docker compose down` preserves the virus definition volume;
 
 - [Configuration reference](docs/configuration.md)
 - [Health checks and troubleshooting](docs/health-checks.md)
+- [Logging and retention](docs/logging.md)
 - [Deployment and security requirements](docs/deployment.md)
 - [Testing and release validation](docs/testing.md)
 - [Verification status](docs/verification.md)

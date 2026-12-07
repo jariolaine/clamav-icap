@@ -19,6 +19,8 @@ uploads at the caller until health is restored.
 - Docker runs a clean-only ICAP scan, clamd PING, signature freshness check and
   recent successful full-test check every 60 seconds by default. Successful
   health probe output is silent unless `CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS=true`.
+  Docker captures `[HEALTHCHECK]` results in `.State.Health.Log`, not the
+  normal container stream. Failures are printed there regardless of this setting.
 - A supervised worker performs a full EICAR test every hour by default, starting
   one interval after the startup test. A failed test invalidates the success
   record and retries after 60 seconds; Docker health fails until a new full test
@@ -30,7 +32,11 @@ uploads at the caller until health is restored.
   The check header is caller-controlled and is not authentication: never suppress
   an incident solely on that marker, source IP or EICAR signature name. ClamAV
   and C-ICAP raw detection logs are intentionally preserved, including external
-  EICAR detections. Clean-scan logging is enabled by default.
+  EICAR detections. Engine-level clean-scan logging is disabled by default;
+  ICAP access verdicts remain logged. `[ICAP-ACCESS]` entries with known check
+  markers receive `[HEALTHCHECK-CLAIM]` or `[SELFTEST-CLAIM]` labels. These
+  labels cannot establish that the request was an internal probe or that the
+  entire health check succeeded. See [logging and retention](logging.md).
 - The manual diagnostic below sends EICAR on demand. To run a routine
   clean-only check without generating a test detection, use
   `docker compose exec clamav-icap python3 /opt/clamav-icap/scripts/health.py routine`.

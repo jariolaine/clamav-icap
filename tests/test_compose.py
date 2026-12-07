@@ -56,6 +56,7 @@ class ComposeModelTests(unittest.TestCase):
                     "CLAMAV_ICAP_BIND_PORT": "2344",
                 }).get("ports"))
                 self.assertEqual(service["restart"], "unless-stopped")
+                self.assertEqual(service["environment"]["CLAMAV_ICAP_LOG_CLEAN"], "false")
                 self.assertEqual(service["pids_limit"], 256)
                 self.assertEqual(service["logging"]["driver"], "json-file")
                 self.assertEqual(service["logging"]["options"], {
@@ -75,6 +76,21 @@ class ComposeModelTests(unittest.TestCase):
                     "CLAMAV_ICAP_BIND_ADDRESS": "",
                     "CLAMAV_ICAP_BIND_PORT": "",
                 }), "127.0.0.1", 1344)
+
+    def test_example_file_selection_and_separator(self):
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith(("CLAMAV_ICAP_", "COMPOSE_"))}
+        with tempfile.TemporaryDirectory() as work:
+            example = Path(work) / "example.env"
+            example.write_text((ROOT / "env.example").read_text() +
+                               "\nCOMPOSE_FILE=" + BASE + ":" + PUBLISH + "\n")
+            result = subprocess.run(["docker", "compose", "--env-file", str(example),
+                                     "--project-directory", str(ROOT), "--project-name",
+                                     "clamav-icap-config-test", "config", "--format", "json"],
+                                    cwd=ROOT, env=env, check=True, capture_output=True, text=True)
+        service = json.loads(result.stdout)["services"]["clamav-icap"]
+        self.assert_binding(service, "127.0.0.1", 1344)
+        self.assertNotIn("COMPOSE_PATH_SEPARATOR", service["environment"])
 
     def test_custom_resource_and_logging_settings(self):
         settings = {

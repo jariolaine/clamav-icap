@@ -42,6 +42,9 @@ class LiveTests(unittest.TestCase):
     def test_eicar(self):
         probe.require_blocked(scan(probe.EICAR), "eicar")
 
+    def test_claimed_healthcheck_cannot_bypass_detection(self):
+        probe.require_blocked(scan(probe.EICAR, check_kind="routine-clean"), "eicar")
+
     def test_clean_zip(self):
         probe.require_clean(scan(archive(probe.CLEAN)))
 

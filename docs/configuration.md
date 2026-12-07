@@ -28,7 +28,7 @@ suffixes `K`/`M` use powers of 1024, or specify an integer byte count.
 | `CLAMAV_ICAP_MAX_RECURSION` | 17 | Archive recursion limit (1–64). |
 | `CLAMAV_ICAP_MAX_FILES` | 10000 | Files processed per scan (1–100000). |
 | `CLAMAV_ICAP_MAX_SCAN_TIME` | 120000 | Milliseconds (1000–150000). |
-| `CLAMAV_ICAP_LOG_CLEAN` | true | Include clean scans in clamd file log. |
+| `CLAMAV_ICAP_LOG_CLEAN` | false | Also include clean scans in clamd foreground and file logs; ICAP access verdicts remain logged. |
 | `CLAMAV_ICAP_STARTUP_TIMEOUT` | 180 | Readiness timeout per service, seconds (10–900). |
 | `CLAMAV_ICAP_INITIAL_UPDATE_TIMEOUT` | 900 | Initial download timeout, seconds (30–1800). |
 | `CLAMAV_ICAP_SIGNATURE_MAX_AGE_HOURS` | 48 | Maximum loaded daily database age (1–168). |
@@ -49,7 +49,12 @@ suffixes `K`/`M` use powers of 1024, or specify an integer byte count.
 | `CLAMAV_ICAP_BIND_PORT` | 1344 | Host TCP port (1–65535; use a fixed port). Used only by the publishing override. |
 | `CLAMAV_ICAP_BASE_IMAGE` | ubuntu:26.04 | Base tag or verified digest for release builds. |
 
-Unset or empty values select the listed defaults. Bind variables alone never
+The standalone `env.example` also sets the standard Compose control variable
+`COMPOSE_PATH_SEPARATOR=:` and includes commented `COMPOSE_FILE` examples.
+These are not passed into the scanner container. Use relative file paths or
+explicit `-f` options, especially with Windows drive-letter paths.
+
+Unset or empty application values select the listed defaults. Bind variables alone never
 publish a port: explicitly select `docker-compose.publish.yml`. See
 [networking and host publishing](deployment.md#networking-and-host-publishing).
 Compose and Docker validate their settings separately from the runtime renderer.
@@ -64,7 +69,8 @@ and supervising different users. All other capabilities are dropped. No
 privileged container or Docker socket is required.
 
 The default C-ICAP worker pool is 1–2 processes with 8 threads each. All service
-processes run in the foreground and are supervised; unexpected process exit
+processes run in the foreground, under signal-forwarding log wrappers where
+applicable, and are supervised; unexpected process exit
 causes a container failure; restart behavior follows the Docker restart
 policy. Graceful shutdown signals the children and allows up to 30 seconds
 before a forced stop. Keep Docker's stop grace period longer than this deadline
@@ -77,13 +83,9 @@ configuration; disk exhaustion must result in rejection by the caller.
 
 ## Logging and retention
 
-Logs stream to `docker compose logs`; Docker JSON logs rotate at 10 MiB × 5
-by default. The `LOG_MAX_SIZE` and `LOG_MAX_FILES` settings (with the
-`CLAMAV_ICAP_` prefix) control host-side Docker retention, not ClamAV/C-ICAP
-file rotation. ClamAV rotates its own file log at 5 MiB and C-ICAP uses periodic
-logrotate (copytruncate, which can lose a small number of records during
-rotation). The in-container log tmpfs defaults to 64 MiB, configurable via
-`CLAMAV_ICAP_LOG_TMPFS_SIZE`. Keep these limits bounded and recreate the
-container after changing them. Scan filenames/metadata can be sensitive;
-restrict
-log access. Export to an external logging system if retention is required.
+Docker JSON logs rotate at 10 MiB x 5 by default. The `LOG_MAX_SIZE` and
+`LOG_MAX_FILES` settings (with the `CLAMAV_ICAP_` prefix) control host-side
+retention. ClamAV retains its own bounded raw file log, but its file is no
+longer followed into Docker logs. C-ICAP retains bounded raw access/server
+files, followed separately. See [logging and retention](logging.md) for
+component labels, health output, rotation limitations and audit guidance.

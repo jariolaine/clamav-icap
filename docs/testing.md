@@ -30,6 +30,7 @@ a single disposable scanner replica and keep the same file selection for all
 commands. The example uses the default localhost port and expects it to be free.
 
 ```bash
+export COMPOSE_PATH_SEPARATOR=:
 export COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml:docker-compose.publish.yml
 export COMPOSE_PROJECT_NAME=clamav-icap-test
 export CLAMAV_ICAP_BIND_ADDRESS=127.0.0.1 CLAMAV_ICAP_BIND_PORT=1344
@@ -49,8 +50,11 @@ docker compose down -v
 The limit suite expects an explicit blocked ICAP response. If the installed
 module instead passes the object or returns an ambiguous error, the suite must
 fail; do not weaken the assertion to make it green. The operations suite kills
-clamd and freshclam to verify supervisor-triggered restarts, checks that the
-signature volume survives container recreation and rejects malformed settings.
+clamd and freshclam to verify named supervisor-triggered restarts, verifies
+actual log prefixes and a blocked EICAR request claiming to be a routine
+health check, tests graceful shutdown, checks that the signature volume
+survives container recreation and rejects malformed settings. Unit tests
+exercise log formatting, output forwarding, exit status and signal handling.
 Additional acceptance testing: RAR archives, encrypted PDF, malformed archives,
 scan timeouts, temporarily unresponsive engine, stale signatures, signature
 reload under load, resource exhaustion, graceful shutdown, and the actual
