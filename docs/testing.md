@@ -23,8 +23,10 @@ stopping any other instance first. Run the operations suite only with a single
 scanner replica.
 
 ```bash
+export COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml
+docker compose build --pull
 CLAMAV_ICAP_MAX_FILE_SIZE=1M CLAMAV_ICAP_MAX_SCAN_SIZE=2M \
-  docker compose up -d --force-recreate --wait --wait-timeout 1500
+  docker compose up -d --no-build --pull never --force-recreate --wait --wait-timeout 1500
 TEST_FILE_LIMIT_BYTES=1048576 TEST_SCAN_LIMIT_BYTES=2097152 \
   python3 tests/test_integration.py
 CLAMAV_ICAP_MAX_FILE_SIZE=1M CLAMAV_ICAP_MAX_SCAN_SIZE=2M \
@@ -44,8 +46,9 @@ and are not claimed as executed.
 
 ## GitHub Actions
 
-All jobs use GitHub-hosted Ubuntu 26.04 runners and read-only repository
-permissions. Action references use full commit SHAs with release comments;
+CI and security jobs use GitHub-hosted Ubuntu 26.04 runners and read-only
+repository permissions. The [release workflow](releasing.md) has additional
+job-scoped permissions for GHCR and attestations. Action references use full commit SHAs with release comments;
 Dependabot proposes weekly GitHub Actions and Docker dependency updates.
 Review those updates rather than automatically merging them. Check the
 ARG-based Ubuntu image default manually if Dependabot cannot resolve it.
@@ -54,8 +57,9 @@ CI runs unit, Bash, ShellCheck, Compose and actionlint checks on pushes, pull
 requests and manual dispatch. The actionlint 1.7.12 archive is verified against
 its published SHA-256 checksum before execution. Its temporary runner-label
 exception is limited to Ubuntu 26.04; update the version and checksum together.
-After unit checks succeed, pull requests and non-main pushes build the Docker
-image without starting it. Main pushes and manual dispatch instead build and
+CI validates both Compose configurations and uses the source-build override,
+not the published image. After unit checks succeed, pull requests and non-main
+pushes build the Docker image without starting it. Main pushes and manual dispatch instead build and
 run the full integration/operations suite. Superseded runs are cancelled.
 Container diagnostics are uploaded for seven days and the disposable deployment
 is removed even if a test fails (subject to runner availability and timeouts).
@@ -71,5 +75,9 @@ gate fails and retained for 30 days. Missing reports fail the workflow. Review
 unfixed findings separately; a green gate is not proof of a vulnerability-free
 image. Pin the base-image digest under your release process; the default tag is
 mutable.
+
+Stable release publication repeats unit, integration, recovery and vulnerability
+checks on the exact candidate image, before attestation and tag promotion. See
+[releasing](releasing.md) for registry permissions and release procedures.
 
 See also the [deployment release gate](deployment.md#mandatory-upload-policy-production-release-gate) and [verification status](verification.md).

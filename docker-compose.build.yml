@@ -1,0 +1,9 @@
+# Explicit source-build override. Never tag a local build as a GHCR release.
+services:
+  clamav-icap:
+    image: clamav-icap:local
+    pull_policy: never
+    build:
+      context: .
+      args:
+        CLAMAV_ICAP_BASE_IMAGE: "${CLAMAV_ICAP_BASE_IMAGE:-ubuntu:26.04}"

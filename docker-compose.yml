@@ -1,9 +1,6 @@
 services:
   clamav-icap:
-    build:
-      context: .
-      args:
-        CLAMAV_ICAP_BASE_IMAGE: "${CLAMAV_ICAP_BASE_IMAGE:-ubuntu:26.04}"
+    image: "${CLAMAV_ICAP_IMAGE:-ghcr.io/jariolaine/clamav-icap:latest}"
     restart: unless-stopped
     init: true
     stop_grace_period: 60s

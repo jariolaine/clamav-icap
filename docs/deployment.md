@@ -72,6 +72,25 @@ one database volume while each runs freshclam. Multiple replicas require a
 separate port/routing and signature-update coordination design; do not scale
 this configuration as-is.
 
+## Building from source
+
+The default Compose file pulls a published GHCR image. For local builds, use
+both Compose files explicitly (or set `COMPOSE_FILE` for a development shell):
+
+```bash
+export COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml
+# Windows uses a semicolon as its default COMPOSE_FILE path separator.
+docker compose build --pull
+docker compose up -d --no-build --pull never
+```
+
+The override uses the local image name `clamav-icap:local` and never pulls it
+from a registry. It honors `CLAMAV_ICAP_BASE_IMAGE` from `.env`. Use the same
+Compose files for subsequent operations in this deployment. Unset
+`COMPOSE_FILE` to return to the published-image configuration. Both variants
+share the service name and project-scoped database volume when launched with
+the same project name.
+
 ## Operational maintenance
 
 Keep the same Compose project name to retain the signature volume. Back up

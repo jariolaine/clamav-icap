@@ -79,10 +79,11 @@ class ConfigTests(unittest.TestCase):
 class ComposeConfigTests(unittest.TestCase):
     def test_namespaced_compose_settings_match_example(self):
         compose = (ROOT / "docker-compose.yml").read_text()
-        variables = re.findall(r"\$\{([A-Z_]+):-([^}]+)\}", compose)
+        build = (ROOT / "docker-compose.build.yml").read_text()
+        variables = re.findall(r"\$\{([A-Z_]+):-([^}]+)\}", compose + build)
         self.assertTrue(variables)
         self.assertTrue(all(name.startswith("CLAMAV_ICAP_") for name, _ in variables))
-        self.assertEqual(compose.count("${"), len(variables))
+        self.assertEqual((compose + build).count("${"), len(variables))
         example = dict(line.split("=", 1) for line in
                        (ROOT / "env.example").read_text().splitlines()
                        if line.strip() and not line.startswith("#"))
@@ -99,9 +100,21 @@ class ComposeConfigTests(unittest.TestCase):
                 "CLAMAV_ICAP_STARTUP_TIMEOUT", "CLAMAV_ICAP_INITIAL_UPDATE_TIMEOUT", "CLAMAV_ICAP_SIGNATURE_MAX_AGE_HOURS",
                 "CLAMAV_ICAP_SELFTEST_INTERVAL_SECONDS", "CLAMAV_ICAP_SELFTEST_MAX_AGE_SECONDS", "CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS")
         self.assertEqual(mapping, {key: key for key in keys})
-        self.assertIn('CLAMAV_ICAP_BASE_IMAGE: "${CLAMAV_ICAP_BASE_IMAGE:-ubuntu:26.04}"', compose)
+        build = (ROOT / "docker-compose.build.yml").read_text()
+        self.assertIn('CLAMAV_ICAP_BASE_IMAGE: "${CLAMAV_ICAP_BASE_IMAGE:-ubuntu:26.04}"', build)
         dockerfile = (ROOT / "Dockerfile").read_text()
         self.assertIn("ARG CLAMAV_ICAP_BASE_IMAGE=ubuntu:26.04\nFROM ${CLAMAV_ICAP_BASE_IMAGE}", dockerfile)
+
+
+    def test_prebuilt_default_and_local_build_are_separate(self):
+        compose = (ROOT / "docker-compose.yml").read_text()
+        build = (ROOT / "docker-compose.build.yml").read_text()
+        self.assertIn('image: "${CLAMAV_ICAP_IMAGE:-ghcr.io/jariolaine/clamav-icap:latest}"', compose)
+        self.assertNotRegex(compose, r"(?m)^\s*build\s*:")
+        self.assertIn("image: clamav-icap:local", build)
+        self.assertIn("pull_policy: never", build)
+        self.assertIn("build:", build)
+        self.assertNotIn("ghcr.io", build)
 
 
 class ProbeTests(unittest.TestCase):

@@ -6,15 +6,18 @@ Copy `env.example` to `.env`. All public Compose interpolation variables are
 namespaced with `CLAMAV_ICAP_` to avoid collisions in larger projects. Runtime
 variables have the same names in `.env`, Compose and the container. Use the same
 names with `docker run -e`; for a custom base image, use the
-`CLAMAV_ICAP_BASE_IMAGE` build argument. The memory, CPU, tmpfs and health-check
-interval settings are consumed by Compose, not by the container scripts.
-Changes take effect after recreation (rebuild when changing the base image).
+`CLAMAV_ICAP_BASE_IMAGE` build argument. The image, memory, CPU, tmpfs and health-check interval settings are consumed
+by Compose, not by the container scripts. The base image setting applies only
+to source builds with `docker-compose.build.yml`.
+Changes take effect after recreation (pull a new published image or rebuild a
+local image when changing its base).
 Configuration templates are under `config/`; the renderer rejects invalid numeric/size/boolean settings and
 replaces managed C-ICAP directives instead of appending duplicates. Size
 suffixes `K`/`M` use powers of 1024, or specify an integer byte count.
 
 | Variable | Default | Description |
 |---|---|---|
+| `CLAMAV_ICAP_IMAGE` | ghcr.io/jariolaine/clamav-icap:latest | Published image tag or digest (ignored by the source-build override). |
 | `CLAMAV_ICAP_FRESHCLAM_CHECKS` | 24 | Update checks/day (1–24). |
 | `CLAMAV_ICAP_MAX_FILE_SIZE` | 100M | File scan / stream limit (1–1024 MiB). |
 | `CLAMAV_ICAP_MAX_SCAN_SIZE` | 200M | Expanded scan limit (1–2047 MiB, >= file limit). |
