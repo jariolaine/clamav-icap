@@ -28,12 +28,13 @@ suffixes `K`/`M` use powers of 1024, or specify an integer byte count.
 | `CLAMAV_ICAP_MAX_RECURSION` | 17 | Archive recursion limit (1–64). |
 | `CLAMAV_ICAP_MAX_FILES` | 10000 | Files processed per scan (1–100000). |
 | `CLAMAV_ICAP_MAX_SCAN_TIME` | 120000 | Milliseconds (1000–150000). |
-| `CLAMAV_ICAP_LOG_CLEAN` | false | Also include clean scans in clamd foreground and file logs; ICAP access verdicts remain logged. |
+| `CLAMAV_ICAP_DEBUG` | false | Show successful routine loopback ICAP access records, managed process PIDs and successful probe results in Docker health history. Does not enable native daemon verbosity. |
+| `CLAMAV_ICAP_LOG_CLEAN` | false | Also include clean scans in clamd foreground and file logs. |
 | `CLAMAV_ICAP_STARTUP_TIMEOUT` | 180 | Readiness timeout per service, seconds (10–900). |
 | `CLAMAV_ICAP_INITIAL_UPDATE_TIMEOUT` | 900 | Initial download timeout, seconds (30–1800). |
 | `CLAMAV_ICAP_SIGNATURE_MAX_AGE_HOURS` | 48 | Maximum loaded daily database age (1–168). |
 | `CLAMAV_ICAP_HEALTHCHECK_INTERVAL` | 60s | Docker Compose routine health interval. |
-| `CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS` | false | Print successful routine probe results (Docker captures probe output). |
+| `CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS` | false | Print successful routine probe results (Docker captures probe output). Debug mode also enables this output. |
 | `CLAMAV_ICAP_SELFTEST_INTERVAL_SECONDS` | 3600 | Full test interval, seconds (60–86400). |
 | `CLAMAV_ICAP_SELFTEST_MAX_AGE_SECONDS` | 3900 | Maximum successful test age, seconds (120–90000; at least interval + 60). |
 | `CLAMAV_ICAP_MEMORY_LIMIT` | 6g | Docker memory limit. |

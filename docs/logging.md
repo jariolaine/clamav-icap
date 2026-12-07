@@ -19,14 +19,15 @@ docker compose logs --timestamps -f clamav-icap
 | `[ICAP]` | C-ICAP foreground output. |
 | `[ICAP-SERVER]` | C-ICAP server file records. |
 | `[ICAP-ACCESS]` | Raw ICAP access verdicts and file-follower diagnostics. |
-| `[HEALTHCHECK-CLAIM]` | Access request claims `routine-clean`. |
+| `[HEALTHCHECK-CLAIM]` | Access request claims `routine-clean`; exact successful loopback records are shown only in debug mode. |
+| `[DEBUG]` | Registered managed process names and PIDs (debug mode only). |
 | `[SELFTEST-CLAIM]` | Access request claims a startup or scheduled clean/EICAR check. |
 | `[MANUAL-CHECK-CLAIM]` | Access request claims a manual clean/EICAR diagnostic. |
 | `[SELFTEST]` | Supervised startup and scheduled self-test progress and result. |
 | `[LOGROTATE]` | Internal rotation diagnostics (normal rotation may be silent). |
 | `[HEALTHCHECK]` | Routine probe result, captured by Docker health inspection. |
 
-For example (illustrative, not an actual runtime log):
+For example (illustrative, not an actual runtime log; the first line requires debug mode):
 
 ```text
 [ICAP-ACCESS] [HEALTHCHECK-CLAIM] 07/Dec/2026:04:35:23 +0000 127.0.0.1 RESPMOD 204 action=passed virus=- check=routine-clean
@@ -35,20 +36,25 @@ For example (illustrative, not an actual runtime log):
 [SUPERVISOR] ERROR: process=clamd pid=42 exit_status=137
 ```
 
-Every ICAP access record is forwarded regardless of its marker or verdict.
-The marker comes from the caller-controlled `X-ClamAV-Check` header and can
-be spoofed. Never suppress blocked requests, detections or errors based on
-this label. A routine clean ICAP verdict is only one part of the full health
-check; it does not prove signature freshness or self-test recency. Native
-engine detections cannot reliably be correlated with a specific ICAP request
-by timestamp or temporary filename alone. Preserve the native message text.
+Normal mode omits only complete records matching the shipped access-log format
+with source `127.0.0.1`, method `RESPMOD`, ICAP status `204`, `action=passed`,
+`virus=-` and `check=routine-clean`. The raw C-ICAP access file is not filtered.
+Other sources (including IPv6), unknown formats, incomplete records, blocked
+verdicts, detections, errors, unmarked scans and full self-test/manual diagnostic
+records are forwarded. The marker is caller-controlled (`X-ClamAV-Check`),
+so even loopback plus the marker is not authentication. A local caller can
+mimic this clean record; do not rely on filtered Docker output as a complete
+access audit. A clean ICAP verdict alone does not prove signature freshness or
+self-test recency. Native engine detections cannot reliably be correlated with
+a specific ICAP request by timestamp or temporary filename alone.
 
 ## Routine health checks
 
 Docker captures the health command's stdout/stderr separately. With
-`CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS=false`, successful probe output is silent;
-failures still produce `[HEALTHCHECK] status=FAIL` in Docker health history.
-Set it to `true` for detailed success output as well:
+`CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS=false` and `CLAMAV_ICAP_DEBUG=false`,
+successful probe output is silent; failures still produce `[HEALTHCHECK]
+status=FAIL` in Docker health history, not necessarily in `docker logs`.
+Either flag set to `true` enables successful probe output as well:
 
 ```bash
 docker inspect --format '{{json .State.Health}}' "$(docker compose ps -q clamav-icap)"
@@ -58,11 +64,31 @@ Startup and scheduled full self-tests always report progress and outcomes in
 container logs. Their expected EICAR detections are deliberately retained.
 See [health checks and self-tests](health-checks.md).
 
+## Debug mode
+
+Set `CLAMAV_ICAP_DEBUG=true` in `.env` and recreate the container using your
+usual Compose files (`docker compose up -d --force-recreate`). The default is
+`false`. Debug mode forwards the otherwise omitted routine access records,
+prints registered process names and PIDs, and enables successful health probe
+output in Docker health history. It does not change scanning, health-check
+frequency, restart policy, native daemon verbosity or the clean engine logging
+setting. Restore `false` and recreate the container to disable debug mode.
+
+To inspect the unfiltered access log without enabling debug mode:
+
+```bash
+docker compose exec clamav-icap cat /var/log/c-icap/access.log
+```
+
+This file is bounded and nonpersistent; consult the retention limitations below.
+
 ## Noise and retention
 
 `CLAMAV_ICAP_LOG_CLEAN=false` disables redundant engine-level clean scan
-records by default. All ICAP access verdicts, including clean scans, remain
-logged. Enable `CLAMAV_ICAP_LOG_CLEAN=true` for additional engine diagnostics.
+records by default. The raw ICAP access log remains unfiltered; Docker output
+omits the exact routine records described above unless debug is enabled.
+Enable `CLAMAV_ICAP_LOG_CLEAN=true` independently for additional engine
+diagnostics (including clean routine scans).
 ClamAV foreground output is forwarded once; its raw log is not tailed into
 Docker output. Some ClamAV informational messages are file-only, so keep its
 bounded native file log for troubleshooting:

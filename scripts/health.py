@@ -99,6 +99,7 @@ def main():
     parser.add_argument('mode', choices=('startup', 'routine', 'worker'))
     args = parser.parse_args()
     try:
+        # Debug mode also enables successful routine probe output in Docker health history.
         interval, max_age, success_log = health_settings(os.environ)
         if args.mode == 'startup':
             full_test('startup')

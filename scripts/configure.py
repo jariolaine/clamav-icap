@@ -29,15 +29,25 @@ def size(env, key, default, low, high):
     return result
 
 
+def boolean(env, key, default=False):
+    value = (env.get(key) or str(default)).lower()
+    if value not in {"true", "false"}:
+        raise ValueError(f"{key} must be true or false")
+    return value == "true"
+
+
+def debug_enabled(env):
+    return boolean(env, "CLAMAV_ICAP_DEBUG")
+
+
 def health_settings(env):
     interval = number(env, "CLAMAV_ICAP_SELFTEST_INTERVAL_SECONDS", 3600, 60, 86400)
     max_age = number(env, "CLAMAV_ICAP_SELFTEST_MAX_AGE_SECONDS", 3900, 120, 90000)
     if max_age < interval + 60:
         raise ValueError("CLAMAV_ICAP_SELFTEST_MAX_AGE_SECONDS must exceed the interval by at least 60 seconds")
-    success = (env.get("CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS") or "false").lower()
-    if success not in {"true", "false"}:
-        raise ValueError("CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS must be true or false")
-    return interval, max_age, success == "true"
+    success = boolean(env, "CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS")
+    debug = debug_enabled(env)
+    return interval, max_age, success or debug
 
 
 def settings(env):
@@ -56,10 +66,7 @@ def settings(env):
         raise ValueError("CLAMAV_ICAP_MAX_SCAN_SIZE must be >= CLAMAV_ICAP_MAX_FILE_SIZE")
     if values["QUEUE"] < 2 * values["THREADS"]:
         raise ValueError("CLAMAV_ICAP_MAX_QUEUE must be at least twice CLAMAV_ICAP_MAX_THREADS")
-    clean = (env.get("CLAMAV_ICAP_LOG_CLEAN") or "false").lower()
-    if clean not in {"true", "false"}:
-        raise ValueError("CLAMAV_ICAP_LOG_CLEAN must be true or false")
-    values["LOG_CLEAN"] = "yes" if clean == "true" else "no"
+    values["LOG_CLEAN"] = "yes" if boolean(env, "CLAMAV_ICAP_LOG_CLEAN") else "no"
     number(env, "CLAMAV_ICAP_STARTUP_TIMEOUT", 180, 10, 900)
     number(env, "CLAMAV_ICAP_INITIAL_UPDATE_TIMEOUT", 900, 30, 1800)
     number(env, "CLAMAV_ICAP_SIGNATURE_MAX_AGE_HOURS", 48, 1, 168)

@@ -1,5 +1,6 @@
 import datetime as dt
 import io
+import os
 import pathlib
 import re
 import socket
@@ -54,6 +55,7 @@ class ConfigTests(unittest.TestCase):
                     {"CLAMAV_ICAP_MAX_THREADS": "16", "CLAMAV_ICAP_MAX_QUEUE": "16"},
                     {"CLAMAV_ICAP_FRESHCLAM_CHECKS": "25"},
                     {"CLAMAV_ICAP_LOG_CLEAN": "maybe"},
+                    {"CLAMAV_ICAP_DEBUG": "maybe"},
                     {"CLAMAV_ICAP_SIGNATURE_MAX_AGE_HOURS": "0"},
                     {"CLAMAV_ICAP_STARTUP_TIMEOUT": "abc"}):
             with self.subTest(env=env), self.assertRaises(ValueError):
@@ -104,7 +106,7 @@ class ComposeConfigTests(unittest.TestCase):
         mapping = dict(re.findall(r'^      ([A-Z_]+): "\$\{([A-Z_]+):-', environment, re.M))
         keys = ("CLAMAV_ICAP_FRESHCLAM_CHECKS", "CLAMAV_ICAP_MAX_SCAN_SIZE", "CLAMAV_ICAP_MAX_FILE_SIZE",
                 "CLAMAV_ICAP_MAX_THREADS", "CLAMAV_ICAP_MAX_QUEUE", "CLAMAV_ICAP_MAX_RECURSION",
-                "CLAMAV_ICAP_MAX_FILES", "CLAMAV_ICAP_MAX_SCAN_TIME", "CLAMAV_ICAP_LOG_CLEAN",
+                "CLAMAV_ICAP_MAX_FILES", "CLAMAV_ICAP_MAX_SCAN_TIME", "CLAMAV_ICAP_LOG_CLEAN", "CLAMAV_ICAP_DEBUG",
                 "CLAMAV_ICAP_STARTUP_TIMEOUT", "CLAMAV_ICAP_INITIAL_UPDATE_TIMEOUT", "CLAMAV_ICAP_SIGNATURE_MAX_AGE_HOURS",
                 "CLAMAV_ICAP_SELFTEST_INTERVAL_SECONDS", "CLAMAV_ICAP_SELFTEST_MAX_AGE_SECONDS", "CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS")
         self.assertEqual(mapping, {key: key for key in keys})
@@ -153,6 +155,54 @@ class LogProcessTests(unittest.TestCase):
                     self.assertEqual(log_process.format_line("ICAP-ACCESS", raw),
                                      ("[ICAP-ACCESS]" + category + " ").encode() + raw)
         self.assertEqual(log_process.format_line("CLAMD", b"virus FOUND\n"), b"[CLAMD] virus FOUND\n")
+
+    def test_only_exact_routine_loopback_success_is_suppressed(self):
+        raw = b"07/Dec/2026:04:35:23 +0000 127.0.0.1 RESPMOD 204 action=passed virus=- check=routine-clean"
+        self.assertTrue(log_process.suppress_line("ICAP-ACCESS", raw, False))
+        self.assertFalse(log_process.suppress_line("ICAP-ACCESS", raw, True))
+        self.assertFalse(log_process.suppress_line("CLAMD", raw, False))
+        for changed in (raw.replace(b"127.0.0.1", b"172.18.0.5"),
+                        raw.replace(b"127.0.0.1", b"::1"),
+                        raw.replace(b"204", b"200"), raw.replace(b"204", b"500"),
+                        raw.replace(b"passed", b"blocked"),
+                        raw.replace(b"virus=-", b"virus=Eicar-Test-Signature"),
+                        raw.replace(b"RESPMOD", b"REQMOD"),
+                        raw.replace(b"routine-clean", b"startup-clean"),
+                        raw.replace(b"routine-clean", b"scheduled-clean"),
+                        raw.replace(b"routine-clean", b"manual-clean"),
+                        raw.replace(b"routine-clean", b"-"),
+                        raw.replace(b"routine-clean", b"unknown"),
+                        raw.replace(b"07/Dec/2026", b"invalid-date"),
+                        raw.replace(b"04:35:23", b"99:35:23"),
+                        raw + b" extra", raw + b"\r", b"extra " + raw,
+                        raw.split(b"127.0.0.1", 1)[1], b"tail: file truncated"):
+            with self.subTest(line=changed):
+                self.assertFalse(log_process.suppress_line("ICAP-ACCESS", changed, False))
+
+    def test_wrapper_filters_only_complete_lines_in_normal_mode(self):
+        raw = b"07/Dec/2026:04:35:23 +0000 127.0.0.1 RESPMOD 204 action=passed virus=- check=routine-clean"
+        blocked = raw.replace(b"204 action=passed virus=-", b"200 action=blocked virus=Eicar-Test-Signature")
+        remote = raw.replace(b"127.0.0.1", b"172.18.0.5")
+        # The last record is not newline-terminated and must remain visible.
+        payload = b"\n".join((raw, blocked, remote, raw))
+        command = [sys.executable, str(ROOT / "scripts/log_process.py"), "ICAP-ACCESS",
+                   sys.executable, "-c", f"import sys; sys.stdout.buffer.write({payload!r})"]
+        for debug in ("false", "true", "TRUE", ""):
+            with self.subTest(debug=debug):
+                result = subprocess.run(command, env={**os.environ, "CLAMAV_ICAP_DEBUG": debug},
+                                        capture_output=True, timeout=5, check=True)
+                expected = ([raw] if debug.lower() == "true" else []) + [blocked, remote, raw]
+                self.assertEqual(result.stdout, b"".join(log_process.format_line("ICAP-ACCESS", item)
+                                                        for item in expected))
+
+    def test_fragment_of_long_line_is_not_suppressed(self):
+        raw = b"07/Dec/2026:04:35:23 +0000 127.0.0.1 RESPMOD 204 action=passed virus=- check=routine-clean"
+        command = [sys.executable, str(ROOT / "scripts/log_process.py"), "ICAP-ACCESS",
+                   sys.executable, "-u", "-c",
+                   f"import sys,time; sys.stdout.buffer.write(b'x'*65536); sys.stdout.flush(); time.sleep(0.3); sys.stdout.buffer.write({raw + bytes([10])!r})"]
+        result = subprocess.run(command, env={**os.environ, "CLAMAV_ICAP_DEBUG": "false"},
+                                capture_output=True, timeout=5, check=True)
+        self.assertIn(raw, result.stdout)
 
     def test_preserves_stdout_stderr_and_exit_status(self):
         result = subprocess.run(self.command("import sys; print('one'); print('two', file=sys.stderr); sys.exit(7)"),
@@ -281,6 +331,33 @@ class HealthTests(unittest.TestCase):
                     {"CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS": "maybe"}):
             with self.subTest(env=env), self.assertRaises(ValueError):
                 configure.settings(env)
+
+    def test_debug_enables_success_output_without_engine_clean_logging(self):
+        for value in ("true", "TRUE", "false", "False", ""):
+            with self.subTest(value=value):
+                env = {"CLAMAV_ICAP_DEBUG": value}
+                self.assertEqual(configure.debug_enabled(env), value.lower() == "true")
+                self.assertEqual(configure.health_settings(env)[2], value.lower() == "true")
+                self.assertEqual(configure.settings(env)["LOG_CLEAN"], "no")
+                self.assertTrue(configure.health_settings({**env, "CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS": "true"})[2])
+        with self.assertRaises(ValueError):
+            configure.health_settings({"CLAMAV_ICAP_DEBUG": "invalid", "CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS": "true"})
+
+    def test_debug_routine_output_and_failure_status(self):
+        for debug in ("false", "true"):
+            with self.subTest(debug=debug), \
+                 patch.dict(health.os.environ, {"CLAMAV_ICAP_DEBUG": debug}, clear=True), \
+                 patch.object(sys, "argv", ["health.py", "routine"]), \
+                 patch.object(health, "clean_check"), patch.object(health, "age", return_value=100), \
+                 patch.object(sys, "stdout", new_callable=io.StringIO) as output:
+                self.assertEqual(health.main(), 0)
+                self.assertEqual("[HEALTHCHECK] status=PASS" in output.getvalue(), debug == "true")
+            with patch.dict(health.os.environ, {"CLAMAV_ICAP_DEBUG": debug}, clear=True), \
+                 patch.object(sys, "argv", ["health.py", "routine"]), \
+                 patch.object(health, "clean_check", side_effect=probe.ProbeError("test failure")), \
+                 patch.object(sys, "stderr", new_callable=io.StringIO) as output:
+                self.assertEqual(health.main(), 1)
+                self.assertIn("[HEALTHCHECK] status=FAIL - test failure", output.getvalue())
 
     def test_state_age_and_invalid_state(self):
         with tempfile.TemporaryDirectory() as directory:

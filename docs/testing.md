@@ -52,9 +52,12 @@ module instead passes the object or returns an ambiguous error, the suite must
 fail; do not weaken the assertion to make it green. The operations suite kills
 clamd and freshclam to verify named supervisor-triggered restarts, verifies
 actual log prefixes and a blocked EICAR request claiming to be a routine
-health check, tests graceful shutdown, checks that the signature volume
-survives container recreation and rejects malformed settings. Unit tests
-exercise log formatting, output forwarding, exit status and signal handling.
+health check in both normal and debug modes. It checks routine access filtering,
+raw file retention, probe success output and unmarked clean scan visibility.
+It tests graceful shutdown, checks that the signature volume survives container
+recreation, restores the original debug mode and rejects malformed settings.
+Unit tests exercise log filtering, output forwarding, exit status, signal
+handling and debug/health setting validation.
 Additional acceptance testing: RAR archives, encrypted PDF, malformed archives,
 scan timeouts, temporarily unresponsive engine, stale signatures, signature
 reload under load, resource exhaustion, graceful shutdown, and the actual
