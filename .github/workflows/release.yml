@@ -156,7 +156,7 @@ jobs:
             actual=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest}}' | jq -r '.digest')
             [[ "$actual" == "$DIGEST" ]]
           done
-          printf '## Published container image\n\n`%s@%s`\n\nTags: %s\n' \
+          printf "## Published container image\n\n\`%s@%s\`\n\nTags: %s\n" \
             "$IMAGE" "$DIGEST" "${tags[*]}" >> "$GITHUB_STEP_SUMMARY"
       - name: Log out of GHCR
         if: always()
