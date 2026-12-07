@@ -9,11 +9,27 @@ import subprocess
 import sys
 import time
 
+from configure import debug_enabled
+
+# Match the complete shipped avlog format, not a substring or a claim alone.
+# Only the probe's literal IPv4 loopback address is eligible. Unknown formats,
+# remote requests, other verdicts and malformed records are forwarded unchanged.
+ROUTINE_CLEAN = re.compile(
+    rb'(?:0[1-9]|[12][0-9]|3[01])/'
+    rb'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:'
+    rb'(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9] [+-][0-9]{4} '
+    rb'127\.0\.0\.1 RESPMOD 204 action=passed virus=- check=routine-clean')
+
+
+def suppress_line(component, line, debug):
+    return (not debug and component == 'ICAP-ACCESS' and
+            ROUTINE_CLEAN.fullmatch(line) is not None)
+
 
 def format_line(component, line):
     prefix = f'[{component}]'.encode('ascii')
     if component == 'ICAP-ACCESS':
-        # The request header is a claim, not authentication. Never filter a verdict.
+        # The request header is a claim, not authentication. Preserve the verdict text.
         match = re.search(rb' check=(routine-clean|startup-clean|startup-eicar|scheduled-clean|scheduled-eicar|manual-clean|manual-eicar)$', line.rstrip(b'\r\n'))
         if match:
             kind = (b'HEALTHCHECK' if match[1] == b'routine-clean' else
@@ -22,7 +38,7 @@ def format_line(component, line):
     return prefix + b' ' + line.rstrip(b'\n') + b'\n'
 
 
-def run(component, command):
+def run(component, command, debug=False):
     child = None
     pending = None
 
@@ -44,6 +60,7 @@ def run(component, command):
     stream = child.stdout
     output = sys.stdout.buffer
     buffer = b''
+    fragmented = False
     exited_at = None
     try:
         with selectors.DefaultSelector() as selector:
@@ -69,11 +86,15 @@ def run(component, command):
                     buffer += data
                     while b'\n' in buffer:
                         line, buffer = buffer.split(b'\n', 1)
-                        output.write(format_line(component, line))
+                        # Never suppress a suffix of a previously emitted long line.
+                        if fragmented or not suppress_line(component, line, debug):
+                            output.write(format_line(component, line))
+                        fragmented = False
                     # Bound memory for unexpected unterminated native output.
                     if len(buffer) >= 65536:
                         output.write(format_line(component, buffer))
                         buffer = b''
+                        fragmented = True
                     output.flush()
         if buffer:
             output.write(format_line(component, buffer))
@@ -95,7 +116,11 @@ def main():
     args = parser.parse_args()
     if not args.command:
         parser.error('a command is required')
-    return run(args.component, args.command)
+    try:
+        debug = debug_enabled(os.environ)
+    except ValueError as error:
+        parser.error(str(error))
+    return run(args.component, args.command, debug)
 
 
 if __name__ == '__main__':

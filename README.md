@@ -80,7 +80,8 @@ with `docker compose up -d` after changing environment settings.
 | `CLAMAV_ICAP_FRESHCLAM_CHECKS` | `24` | Virus definition update checks per day. |
 | `CLAMAV_ICAP_MAX_FILE_SIZE` | `100M` | Maximum individual file scan size. |
 | `CLAMAV_ICAP_MAX_SCAN_SIZE` | `200M` | Maximum total expanded data scanned per object. |
-| `CLAMAV_ICAP_LOG_CLEAN` | `false` | Also log clean scans in ClamAV (ICAP access verdicts are always retained). |
+| `CLAMAV_ICAP_DEBUG` | `false` | Show routine health access records, managed process PIDs and successful probe diagnostics. |
+| `CLAMAV_ICAP_LOG_CLEAN` | `false` | Also log clean scans in ClamAV. |
 | `CLAMAV_ICAP_MEMORY_LIMIT` | `6g` | Container memory limit. |
 | `CLAMAV_ICAP_CPU_LIMIT` | `2.0` | Container CPU limit. |
 
@@ -178,10 +179,13 @@ production monitoring. See [testing documentation](docs/testing.md) for more.
 
 Routine health checks run every minute without EICAR. Startup and hourly
 self-tests deliberately submit EICAR, so an expected detection can appear in
-the logs alongside `[SELFTEST]` messages. Routine ICAP requests carry a
-`[HEALTHCHECK-CLAIM]` label; this marker is not authentication or proof that
-the complete health check passed. External detections and ICAP verdicts remain
-logged. See the [logging reference](docs/logging.md).
+the logs alongside `[SELFTEST]` messages. Successful routine loopback access
+records are omitted from Docker logs by default, but retained in the bounded
+raw C-ICAP log. Set `CLAMAV_ICAP_DEBUG=true` and recreate the container to show
+these records with a `[HEALTHCHECK-CLAIM]` label and enable successful probe
+output in Docker health history. This marker is not authentication or proof
+that the complete health check passed. Blocked requests, other access verdicts
+and detections remain visible. See the [logging reference](docs/logging.md).
 
 If the container stays unhealthy, inspect `docker compose logs --tail=150 clamav-icap`
 and follow the [health-check troubleshooting guide](docs/health-checks.md).

@@ -8,6 +8,9 @@ supervisor_log() { printf '[SUPERVISOR] %s\n' "$*"; }
 register() {
   pids+=("$1")
   process_names["$1"]=$2
+  if [[ ${debug,,} == true ]]; then
+    printf '[DEBUG] process=%s pid=%s\n' "$2" "$1"
+  fi
 }
 
 # Called indirectly by the EXIT trap.
@@ -38,6 +41,10 @@ trap cleanup EXIT
 trap 'exit 0' TERM INT
 
 python3 "$ROOT/scripts/configure.py"
+debug=${CLAMAV_ICAP_DEBUG:-false}
+if [[ ${debug,,} == true ]]; then
+  log 'Debug logging enabled (routine access records and probe success output)'
+fi
 CLAMAV_ICAP_STARTUP_TIMEOUT=${CLAMAV_ICAP_STARTUP_TIMEOUT:-180}
 CLAMAV_ICAP_INITIAL_UPDATE_TIMEOUT=${CLAMAV_ICAP_INITIAL_UPDATE_TIMEOUT:-900}
 # Force base 10 after validation (avoid Bash treating leading zeros as octal).

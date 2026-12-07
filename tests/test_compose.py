@@ -57,6 +57,7 @@ class ComposeModelTests(unittest.TestCase):
                 }).get("ports"))
                 self.assertEqual(service["restart"], "unless-stopped")
                 self.assertEqual(service["environment"]["CLAMAV_ICAP_LOG_CLEAN"], "false")
+                self.assertEqual(service["environment"]["CLAMAV_ICAP_DEBUG"], "false")
                 self.assertEqual(service["pids_limit"], 256)
                 self.assertEqual(service["logging"]["driver"], "json-file")
                 self.assertEqual(service["logging"]["options"], {
@@ -91,6 +92,13 @@ class ComposeModelTests(unittest.TestCase):
         service = json.loads(result.stdout)["services"]["clamav-icap"]
         self.assert_binding(service, "127.0.0.1", 1344)
         self.assertNotIn("COMPOSE_PATH_SEPARATOR", service["environment"])
+
+    def test_debug_setting_is_passed_to_container(self):
+        for value, expected in (("true", "true"), ("false", "false"), ("", "false")):
+            with self.subTest(value=value):
+                service = self.service(settings={"CLAMAV_ICAP_DEBUG": value})
+                self.assertEqual(service["environment"]["CLAMAV_ICAP_DEBUG"], expected)
+                self.assertEqual(service["environment"]["CLAMAV_ICAP_LOG_CLEAN"], "false")
 
     def test_custom_resource_and_logging_settings(self):
         settings = {

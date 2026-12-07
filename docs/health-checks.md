@@ -18,7 +18,8 @@ uploads at the caller until health is restored.
   requires fresh loaded signatures.
 - Docker runs a clean-only ICAP scan, clamd PING, signature freshness check and
   recent successful full-test check every 60 seconds by default. Successful
-  health probe output is silent unless `CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS=true`.
+  health probe output is silent unless `CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS=true`
+  or `CLAMAV_ICAP_DEBUG=true`.
   Docker captures `[HEALTHCHECK]` results in `.State.Health.Log`, not the
   normal container stream. Failures are printed there regardless of this setting.
 - A supervised worker performs a full EICAR test every hour by default, starting
@@ -32,11 +33,14 @@ uploads at the caller until health is restored.
   The check header is caller-controlled and is not authentication: never suppress
   an incident solely on that marker, source IP or EICAR signature name. ClamAV
   and C-ICAP raw detection logs are intentionally preserved, including external
-  EICAR detections. Engine-level clean-scan logging is disabled by default;
-  ICAP access verdicts remain logged. `[ICAP-ACCESS]` entries with known check
-  markers receive `[HEALTHCHECK-CLAIM]` or `[SELFTEST-CLAIM]` labels. These
-  labels cannot establish that the request was an internal probe or that the
-  entire health check succeeded. See [logging and retention](logging.md).
+  EICAR detections. Engine-level clean-scan logging is disabled by default.
+  Docker output omits only exact successful IPv4 loopback routine access records
+  in normal mode; the bounded raw access log retains them. Debug mode shows
+  these entries as `[HEALTHCHECK-CLAIM]`. Startup/scheduled entries remain
+  visible as `[SELFTEST-CLAIM]`. These labels cannot establish that the request
+  was an internal probe or that the entire health check succeeded. Failures
+  of the health command remain available in Docker health history regardless
+  of logging mode. See [logging and retention](logging.md).
 - The manual diagnostic below sends EICAR on demand. To run a routine
   clean-only check without generating a test detection, use
   `docker compose exec clamav-icap python3 /opt/clamav-icap/scripts/health.py routine`.
