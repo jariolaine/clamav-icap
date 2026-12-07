@@ -24,13 +24,15 @@ for **Oracle REST Data Services (ORDS)** file upload scanning.
 
 - Docker Engine and Docker Compose v2 with a Linux container backend.
 - Internet access for downloading the published image and virus definition updates.
-- The published image targets Linux AMD64 (x86-64).
+- Published multi-platform releases support Linux AMD64 (x86-64) and ARM64
+  (AArch64). Docker selects the native platform automatically.
 - Enough available RAM for the default **6 GiB container limit** plus the host.
   The default CPU limit is 2 CPUs. Adjust resources for your workload.
 
 ## Quick Start
 
-1. Download a source archive from [GitHub Releases](https://github.com/jariolaine/clamav-icap/releases) and extract it, or clone the repository:
+1. Download a source archive from [GitHub Releases](https://github.com/jariolaine/clamav-icap/releases)
+  and extract it, or clone the repository:
 
    ```bash
    git clone https://github.com/jariolaine/clamav-icap.git
@@ -50,8 +52,8 @@ for **Oracle REST Data Services (ORDS)** file upload scanning.
    docker compose up -d
    ```
 
-   Public images require no registry login. The first startup downloads virus definitions. Later starts reuse the
-   `clamav-db` volume, including after normal container recreation.
+   Public images require no registry login. The first startup downloads virus definitions.
+   Later starts reuse the `clamav-db` volume, including after normal container recreation.
 
 4. Check container health:
 

@@ -5,14 +5,14 @@
 Official images are published to `ghcr.io/jariolaine/clamav-icap` by the
 `Publish container image` workflow when a stable GitHub Release is published.
 A tag push alone does not publish an image. Pre-releases are skipped. The
-published platform is Linux AMD64; add ARM64 only after validating it with the
-same integration, operations and vulnerability gates.
+release workflow publishes a shared Linux AMD64/ARM64 image index. Both
+platforms must pass the same integration, operations and vulnerability gates.
 
 ## Repository and package settings
 
 - Enable GitHub Actions and allow the pinned actions used by the workflows.
-- Keep repository default workflow permissions read-only. The release job
-  requests `packages: write`, `id-token: write`, `attestations: write` and
+- Keep repository default workflow permissions read-only. The architecture-specific release jobs and final publishing job
+  request `packages: write`, `id-token: write`, `attestations: write` and
   `artifact-metadata: write` in addition to `contents: read`.
 - No PAT or custom secret is needed: the workflow authenticates with the
   automatic `GITHUB_TOKEN`.
@@ -30,16 +30,19 @@ same integration, operations and vulnerability gates.
 2. Create and publish a GitHub Release with a stable tag of the form `vX.Y.Z`
    targeting the tested commit. Use GitHub Releases for release notes. Mark the
    newest stable release as Latest.
-3. Monitor the release workflow. It builds once with Buildx, tests the local
+3. Monitor both native build jobs (`ubuntu-26.04` and `ubuntu-26.04-arm`).
+   Each builds once with Buildx, verifies the architecture, tests the local
    candidate, removes the disposable deployment, generates a CycloneDX SBOM
    and complete vulnerability report, and blocks fixable high/critical issues.
-4. After those gates pass, it pushes the candidate under a run-specific tag,
-   signs build provenance and SBOM attestations for the registry digest, and
-   promotes that digest to release tags without rebuilding. Each promoted tag
-   is checked against the expected digest. A failed gate does not promote tags.
-5. Review the release-reports artifact (30-day retention) and job summary. After
-   making the package public, verify a pull without authentication and verify
-   the image digest and attestations.
+4. Each successful job pushes its own candidate and attests the platform digest
+   (provenance and SBOM). The publish job requires both successful jobs, creates
+   a candidate index from their exact digests, verifies the two Linux platform
+   descriptors, attests the index, then promotes that digest without rebuilding.
+   Each release tag is checked against the index digest. If either platform
+   fails its gate, no release tags are promoted.
+5. Review `release-reports-amd64` and `release-reports-arm64` (30-day retention)
+   and the job summary. After making the package public, verify anonymous pulls,
+   the index and both platform digests and attestations.
 
 A GitHub Release can be visible before the image is ready; monitor the job and
 only announce image availability after publication succeeds. The exact version
@@ -51,17 +54,19 @@ version order. Publication is serialized, but GitHub concurrency may replace a
 pending run; check all releases before announcing them. Registry tag updates
 are not atomic across all tags. Failed promotion can leave partial tags, and
 candidate tags may remain after failures or success. Retain the published
-manifest and its attestations; remove obsolete candidate references only with
-care, because deleting a package version may also delete release tags sharing
-that digest.
+index, its child manifests and their attestations; remove obsolete candidate
+references only with care, because deleting a package version may also delete
+release tags sharing that digest or child manifests needed by a release.
 
 ## Image tags and verification
 
 A stable release publishes `X.Y.Z` and `sha-<full commit SHA>`. If it is the
-Latest release on GitHub, it also updates `X.Y`, `X` and `latest`.
+Latest release on GitHub, it also updates `X.Y`, `X` and `latest`. Each tag
+points to the same multi-platform index, so no architecture suffix is needed.
 
 ```bash
-docker pull ghcr.io/jariolaine/clamav-icap:latest
+docker pull --platform linux/amd64 ghcr.io/jariolaine/clamav-icap:latest
+docker pull --platform linux/arm64 ghcr.io/jariolaine/clamav-icap:latest
 docker buildx imagetools inspect ghcr.io/jariolaine/clamav-icap:latest
 ```
 
@@ -74,7 +79,11 @@ gh attestation verify "oci://ghcr.io/jariolaine/clamav-icap@$DIGEST" \
   --repo jariolaine/clamav-icap
 ```
 
-Review the SBOM report and attestations in GitHub as well. A valid attestation
+The index attestation covers assembly of the tested images. Verify each child
+manifest digest (shown by `imagetools inspect`) with the same command; for each
+platform, also verify its SBOM attestation with
+`--predicate-type https://cyclonedx.org/bom`. Review both SBOM reports and
+attestations in GitHub as well. A valid attestation
 establishes provenance, not freedom from vulnerabilities or proof of fail-closed
 ORDS behavior. The default Ubuntu base tag is mutable; review package versions
 and consider pinning the base-image digest as part of release preparation.

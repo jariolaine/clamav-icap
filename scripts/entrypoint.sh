@@ -5,7 +5,7 @@ pids=()
 log() { printf '[init] %s\n' "$*"; }
 
 # Called indirectly by the EXIT trap.
-# shellcheck disable=SC2329
+# shellcheck disable=SC2317,SC2329
 cleanup() {
   local rc=$? pid deadline alive
   trap - EXIT
@@ -98,7 +98,7 @@ wait_ready() {
 }
 # Socket creation follows signature loading.
 # Called indirectly by wait_ready via "$@".
-# shellcheck disable=SC2329
+# shellcheck disable=SC2317,SC2329
 clamd_ready() {
     [[ -S /run/clamav/clamd.ctl ]] || return 1
     timeout 5 clamdscan --ping=1 >/dev/null 2>&1

@@ -1,5 +1,6 @@
-# actionlint v1.7.12 predates the Ubuntu 26.04 hosted runner label.
-# Remove this exception when upstream recognizes the label.
+# actionlint v1.7.12 predates the Ubuntu 26.04 hosted runner labels.
+# Remove this exception when upstream recognizes the labels.
 self-hosted-runner:
   labels:
     - ubuntu-26.04
+    - ubuntu-26.04-arm
