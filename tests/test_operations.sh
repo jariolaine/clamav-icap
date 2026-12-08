@@ -45,7 +45,7 @@ read_debug_mode() {
 }
 check_logging() {
     local mode=$1 output logs
-    local routine_pattern='^\[ICAP-ACCESS\] \[HEALTHCHECK-CLAIM\].*127\.0\.0\.1 RESPMOD 204 action=passed virus=- check=routine-clean$'
+    local routine_pattern='^\[ICAP-ACCESS\] \[HEALTHCHECK-CLAIM\] 127\.0\.0\.1 RESPMOD 204 action=passed virus=- check=routine-clean$'
     # Explicitly disable the independent success flag to verify debug's effect.
     output=$(docker exec -e CLAMAV_ICAP_HEALTHCHECK_LOG_SUCCESS=false "$cid" python3 /opt/clamav-icap/scripts/health.py routine)
     if [[ $mode == true ]]; then
@@ -57,7 +57,7 @@ check_logging() {
     # server to finish writing the access record after sending its response.
     local i raw_found=false
     for ((i=0; i<20; i++)); do
-        if docker exec "$cid" grep -Eq '127\.0\.0\.1 RESPMOD 204 action=passed virus=- check=routine-clean$' /var/log/c-icap/access.log; then
+        if docker exec "$cid" grep -Eq '^[0-9]{2}/[A-Za-z]{3}/[0-9]{4}:[0-9:]{8} [+-][0-9]{4} 127\.0\.0\.1 RESPMOD 204 action=passed virus=- check=routine-clean$' /var/log/c-icap/access.log; then
             raw_found=true
             break
         fi
@@ -67,11 +67,11 @@ check_logging() {
     docker exec "$cid" python3 /opt/clamav-icap/scripts/probe.py
     docker exec "$cid" python3 -c 'import sys; sys.path.insert(0, "/opt/clamav-icap/scripts"); import probe; probe.require_blocked(probe.scan(probe.EICAR, check_kind="routine-clean"), "eicar"); probe.require_clean(probe.scan(probe.CLEAN))'
     wait_log '^\[CLAMD\].*Eicar.*FOUND'
-    wait_log '^\[ICAP-ACCESS\] \[HEALTHCHECK-CLAIM\].*200 action=blocked virus=.*Eicar.* check=routine-clean'
+    wait_log '^\[ICAP-ACCESS\] \[HEALTHCHECK-CLAIM\] 127\.0\.0\.1 RESPMOD 200 action=blocked virus=.*Eicar.* check=routine-clean'
     wait_log '^\[SELFTEST\] phase=startup status=PASS'
-    wait_log '^\[ICAP-ACCESS\] \[MANUAL-CHECK-CLAIM\].*200 action=blocked virus=.*Eicar.* check=manual-eicar'
+    wait_log '^\[ICAP-ACCESS\] \[MANUAL-CHECK-CLAIM\] 127\.0\.0\.1 RESPMOD 200 action=blocked virus=.*Eicar.* check=manual-eicar'
     # This later, unmarked access record also serves as a file-follower barrier.
-    wait_log '^\[ICAP-ACCESS\] .*127\.0\.0\.1 RESPMOD 204 action=passed virus=- check=-$'
+    wait_log '^\[ICAP-ACCESS\] 127\.0\.0\.1 RESPMOD 204 action=passed virus=- check=-$'
     if [[ $mode == true ]]; then
         wait_log "$routine_pattern"
         wait_log '^\[DEBUG\] process=clamd pid=[0-9]+$'
@@ -81,6 +81,13 @@ check_logging() {
             echo 'Unexpected routine health access or debug output in normal mode' >&2
             return 1
         fi
+    fi
+    # Docker's own timestamps are optional; native leading timestamps must not
+    # appear in either mode. The raw access file was checked separately above.
+    logs=$(docker logs "$cid" 2>&1)
+    if grep -Eq '^\[(CLAMD|FRESHCLAM|ICAP|ICAP-SERVER)\] (Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Za-z]{3} +[0-9]{1,2} [0-9:]{8} [0-9]{4}( -> |, )|^\[ICAP-ACCESS\]( \[[A-Z-]+\])? [0-9]{2}/[A-Za-z]{3}/[0-9]{4}:' <<< "$logs"; then
+        echo 'Unexpected native timestamp prefix in Docker output' >&2
+        return 1
     fi
     printf 'Logging checks passed (debug=%s)\n' "$mode"
 }

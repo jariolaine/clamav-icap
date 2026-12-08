@@ -11,13 +11,27 @@ import time
 
 from configure import debug_enabled
 
+# Known native timestamp prefixes. Keep the date/time format shared with the
+# strict routine-probe filter; the filter always sees the unmodified record.
+MONTH = rb'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)'
+CLOCK = rb'(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]'
+ACCESS_TIMESTAMP = (rb'(?:0[1-9]|[12][0-9]|3[01])/' + MONTH +
+                    rb'/[0-9]{4}:' + CLOCK + rb' [+-][0-9]{4} ')
+CTIME = (rb'(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ' + MONTH +
+         rb' (?: ?[1-9]|0[1-9]|[12][0-9]|3[01]) ' + CLOCK + rb' [0-9]{4}')
+TIMESTAMP_PREFIXES = {
+    'CLAMD': re.compile(CTIME + rb' -> '),
+    'FRESHCLAM': re.compile(CTIME + rb' -> '),
+    'ICAP': re.compile(CTIME + rb', (?=[0-9]+/[0-9]+, )'),
+    'ICAP-SERVER': re.compile(CTIME + rb', (?=[0-9]+/[0-9]+, )'),
+    'ICAP-ACCESS': re.compile(ACCESS_TIMESTAMP),
+}
+
 # Match the complete shipped avlog format, not a substring or a claim alone.
 # Only the probe's literal IPv4 loopback address is eligible. Unknown formats,
-# remote requests, other verdicts and malformed records are forwarded unchanged.
+# remote requests, other verdicts and malformed records are never suppressed.
 ROUTINE_CLEAN = re.compile(
-    rb'(?:0[1-9]|[12][0-9]|3[01])/'
-    rb'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:'
-    rb'(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9] [+-][0-9]{4} '
+    ACCESS_TIMESTAMP +
     rb'127\.0\.0\.1 RESPMOD 204 action=passed virus=- check=routine-clean')
 
 
@@ -26,7 +40,7 @@ def suppress_line(component, line, debug):
             ROUTINE_CLEAN.fullmatch(line) is not None)
 
 
-def format_line(component, line):
+def format_line(component, line, *, continuation=False):
     prefix = f'[{component}]'.encode('ascii')
     if component == 'ICAP-ACCESS':
         # The request header is a claim, not authentication. Preserve the verdict text.
@@ -35,6 +49,13 @@ def format_line(component, line):
             kind = (b'HEALTHCHECK' if match[1] == b'routine-clean' else
                     b'MANUAL-CHECK' if match[1].startswith(b'manual-') else b'SELFTEST')
             prefix += b' [' + kind + b'-CLAIM]'
+    # Remove only a recognized leading timestamp from Docker output. A long
+    # line's continuation is not the start of a new native log record.
+    pattern = TIMESTAMP_PREFIXES.get(component)
+    if pattern is not None and not continuation:
+        match = pattern.match(line)
+        if match:
+            line = line[match.end():]
     return prefix + b' ' + line.rstrip(b'\n') + b'\n'
 
 
@@ -88,16 +109,16 @@ def run(component, command, debug=False):
                         line, buffer = buffer.split(b'\n', 1)
                         # Never suppress a suffix of a previously emitted long line.
                         if fragmented or not suppress_line(component, line, debug):
-                            output.write(format_line(component, line))
+                            output.write(format_line(component, line, continuation=fragmented))
                         fragmented = False
                     # Bound memory for unexpected unterminated native output.
                     if len(buffer) >= 65536:
-                        output.write(format_line(component, buffer))
+                        output.write(format_line(component, buffer, continuation=fragmented))
                         buffer = b''
                         fragmented = True
                     output.flush()
         if buffer:
-            output.write(format_line(component, buffer))
+            output.write(format_line(component, buffer, continuation=fragmented))
             output.flush()
         rc = child.wait()
         return rc if rc >= 0 else 128 - rc

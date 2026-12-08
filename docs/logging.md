@@ -2,7 +2,8 @@
 
 [Back to README](../README.md)
 
-View container output with Docker's timestamps:
+Docker output omits recognized native timestamp prefixes in both normal and
+debug modes. To display Docker's own timestamps, use:
 
 ```bash
 docker compose logs --timestamps -f clamav-icap
@@ -18,7 +19,7 @@ docker compose logs --timestamps -f clamav-icap
 | `[FRESHCLAM]` | Initial and scheduled signature updates. |
 | `[ICAP]` | C-ICAP foreground output. |
 | `[ICAP-SERVER]` | C-ICAP server file records. |
-| `[ICAP-ACCESS]` | Raw ICAP access verdicts and file-follower diagnostics. |
+| `[ICAP-ACCESS]` | ICAP access verdicts and file-follower diagnostics. |
 | `[HEALTHCHECK-CLAIM]` | Access request claims `routine-clean`; exact successful loopback records are shown only in debug mode. |
 | `[DEBUG]` | Registered managed process names and PIDs (debug mode only). |
 | `[SELFTEST-CLAIM]` | Access request claims a startup or scheduled clean/EICAR check. |
@@ -30,8 +31,8 @@ docker compose logs --timestamps -f clamav-icap
 For example (illustrative, not an actual runtime log; the first line requires debug mode):
 
 ```text
-[ICAP-ACCESS] [HEALTHCHECK-CLAIM] 07/Dec/2026:04:35:23 +0000 127.0.0.1 RESPMOD 204 action=passed virus=- check=routine-clean
-[ICAP-ACCESS] 07/Dec/2026:04:35:24 +0000 172.18.0.5 RESPMOD 200 action=blocked virus=Eicar-Test-Signature check=-
+[ICAP-ACCESS] [HEALTHCHECK-CLAIM] 127.0.0.1 RESPMOD 204 action=passed virus=- check=routine-clean
+[ICAP-ACCESS] 172.18.0.5 RESPMOD 200 action=blocked virus=Eicar-Test-Signature check=-
 [SELFTEST] phase=scheduled status=PASS - expected EICAR rejection verified
 [SUPERVISOR] ERROR: process=clamd pid=42 exit_status=137
 ```
@@ -97,7 +98,12 @@ bounded native file log for troubleshooting:
 docker compose exec clamav-icap cat /var/log/clamav/clamd.log
 ```
 
-Native timestamps are preserved; Docker can add its own timestamps. Separate
+Raw internal log files retain native timestamps. The forwarding wrapper removes
+only recognized leading timestamp prefixes, preserving message text (including
+any dates within messages), component labels, ICAP verdicts and process IDs.
+Unrecognized formats are retained; Docker timestamps reflect log collection
+time, which may differ from the original event time. Health-check filtering
+uses the original timestamped access records before formatting. Separate
 C-ICAP access and server followers avoid file-switch headings. Followers and
 foreground log wrappers are supervised; native child exit statuses and signals
 are propagated. The PID in a supervisor failure message identifies its

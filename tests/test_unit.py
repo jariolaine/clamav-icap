@@ -156,6 +156,49 @@ class LogProcessTests(unittest.TestCase):
                                      ("[ICAP-ACCESS]" + category + " ").encode() + raw)
         self.assertEqual(log_process.format_line("CLAMD", b"virus FOUND\n"), b"[CLAMD] virus FOUND\n")
 
+    def test_native_timestamp_prefixes_are_removed(self):
+        samples = (
+            ("CLAMD", b"Mon Dec  7 02:15:58 2026 -> ", b"/var/tmp/c-icap/CI_TMP: Eicar-Test-Signature FOUND"),
+            ("FRESHCLAM", b"Mon Dec 7 02:15:58 2026 -> ", b"daily.cvd database is up-to-date"),
+            ("CLAMD", b"Thu Dec 17 02:15:58 2026 -> ", b"SelfCheck: Database status OK."),
+            ("ICAP-SERVER", b"Mon Dec  7 02:15:58 2026, ", b"45/2179987136, VIRUS DETECTED: Eicar-Test-Signature"),
+            ("ICAP", b"Mon Dec  7 02:15:58 2026, ", b"45/2179987136, recomputing istag ..."),
+            ("ICAP-ACCESS", b"07/Dec/2026:02:15:58 +0000 ", b"172.18.0.5 RESPMOD 200 action=blocked virus=Eicar-Test-Signature check=-"),
+            ("ICAP-ACCESS", b"07/Dec/2026:02:15:58 -0500 ", b"172.18.0.5 RESPMOD 204 action=passed virus=- check=-"),
+        )
+        for component, timestamp, message in samples:
+            with self.subTest(component=component, timestamp=timestamp):
+                self.assertEqual(log_process.format_line(component, timestamp + message),
+                                 f"[{component}] ".encode() + message + b"\n")
+
+    def test_unknown_formats_and_message_dates_are_preserved(self):
+        samples = (
+            ("CLAMD", b"WARNING: certificate expires Mon Dec  7 02:15:58 2026"),
+            ("CLAMD", b"WARNING: previous output: Mon Dec  7 02:15:58 2026 -> error"),
+            ("ICAP-ACCESS", b"tail: previous record 07/Dec/2026:02:15:58 +0000 example"),
+            ("CLAMD", b"Mon Dec  7 99:15:58 2026 -> error"),
+            ("ICAP-SERVER", b"Mon Dec  7 02:15:58 2026, unexpected format"),
+            ("ICAP-ACCESS", b"07/Dec/2026:99:15:58 +0000 malformed"),
+            ("ICAP-ACCESS", b"tail: file truncated"),
+            ("LOGROTATE", b"Mon Dec  7 02:15:58 2026 -> warning"),
+        )
+        for component, raw in samples:
+            with self.subTest(component=component, raw=raw):
+                self.assertEqual(log_process.format_line(component, raw),
+                                 f"[{component}] ".encode() + raw + b"\n")
+        self.assertEqual(log_process.format_line("FRESHCLAM",
+            b"Mon Dec  7 02:15:58 2026 -> ClamAV update process started at Mon Dec  7 02:15:58 2026"),
+            b"[FRESHCLAM] ClamAV update process started at Mon Dec  7 02:15:58 2026\n")
+
+    def test_timestamp_removal_preserves_claims_and_filtering(self):
+        raw = b"07/Dec/2026:04:35:23 +0000 127.0.0.1 RESPMOD 204 action=passed virus=- check=routine-clean"
+        self.assertTrue(log_process.suppress_line("ICAP-ACCESS", raw, False))
+        self.assertFalse(log_process.suppress_line("ICAP-ACCESS", raw, True))
+        self.assertEqual(log_process.format_line("ICAP-ACCESS", raw),
+                         b"[ICAP-ACCESS] [HEALTHCHECK-CLAIM] " + raw.split(b" ", 2)[2] + b"\n")
+        self.assertEqual(log_process.format_line("ICAP-ACCESS", raw, continuation=True),
+                         b"[ICAP-ACCESS] [HEALTHCHECK-CLAIM] " + raw + b"\n")
+
     def test_only_exact_routine_loopback_success_is_suppressed(self):
         raw = b"07/Dec/2026:04:35:23 +0000 127.0.0.1 RESPMOD 204 action=passed virus=- check=routine-clean"
         self.assertTrue(log_process.suppress_line("ICAP-ACCESS", raw, False))
