@@ -1,0 +1,253 @@
+page 2 (
+    name: Plugin Showcase
+    alias: PLUGIN-SHOWCASE
+    title: ICAP Upload Error Handler
+    appearance {
+        pageTemplate: @/standard
+        templateOptions: #DEFAULT#
+    }
+    navigation {
+        warnOnUnsavedChanges: false
+    }
+    security {
+        authorizationScheme: mustNotBePublicUser
+    }
+
+    region instructions (
+        name: Secure file upload demonstration
+        type: staticContent
+        source {
+            htmlCode:
+                ```html
+                <p>
+                  Try a native APEX file upload with ORDS antivirus scanning.
+                  This page has a preconfigured ICAP Upload Error Handler Dynamic Action that presents antivirus rejections
+                  as standard APEX notifications.
+                </p>
+                <ul>
+                  <li>Upload a harmless text file to see the normal success notification.</li>
+                  <li>Upload an official <a href="https://www.eicar.org/download-anti-malware-testfile/" target="_blank" rel="noopener noreferrer">EICAR antivirus test file</a> to see the rejection message next to the file item and at page level.</li>
+                  <li>Submit without a file to see the ordinary required-item validation.</li>
+                </ul>
+                <p>
+                  Use a non-production environment.
+                  No file is permanently stored. ORDS enforces the antivirus policy;
+                  the plug-in changes error presentation only.
+                </p>
+                ```
+        }
+        layout {
+            sequence: 10
+            slot: body
+        }
+        appearance {
+            template: @/standard
+            templateOptions: #DEFAULT#
+        }
+    )
+
+    region receipts (
+        name: Upload results (current APEX session)
+        type: staticContent
+        source {
+            htmlCode:
+                ```html
+                <p>
+                  Only the receipt time and file size are retained in the current session.
+                  A rejected upload must leave the count unchanged.
+                  Reopen this page to verify the server count.
+                </p>
+                ```
+        }
+        layout {
+            sequence: 30
+            slot: body
+        }
+        appearance {
+            template: @/standard
+            templateOptions: #DEFAULT#
+        }
+    )
+
+    region upload (
+        name: Upload a file
+        type: staticContent
+        layout {
+            sequence: 20
+            slot: body
+        }
+        appearance {
+            template: @/standard
+            templateOptions: #DEFAULT#
+        }
+    )
+
+    pageItem P2_FILE (
+        type: fileUpload
+        label {
+            label: File
+            alignment: above
+        }
+        display {
+            displayAs: blockDropzone
+        }
+        storage {
+            type: appTempFiles
+            purgeFileAt: endOfRequest
+        }
+        layout {
+            sequence: 10
+            region: @upload
+            slot: regionBody
+        }
+        validation {
+            valueRequired: true
+        }
+    )
+
+    pageItem P2_LAST_RECEIPT (
+        type: displayOnly
+        label {
+            label: Last receipt (UTC and bytes)
+            alignment: left
+        }
+        layout {
+            sequence: 20
+            region: @receipts
+            slot: regionBody
+            alignment: left
+        }
+        appearance {
+            template: @/optional
+            templateOptions: #DEFAULT#
+        }
+        source {
+            type: sqlQuerySingleValue
+            sqlQuery:
+                ```sql
+                select case when count(*) = 0 then 'None'
+                            else max(c001) keep (dense_rank last order by seq_id)
+                                 || ' / ' ||
+                                 to_char(max(n001) keep (dense_rank last order by seq_id))
+                       end
+                  from apex_collections
+                 where collection_name = 'ICAP_SHOWCASE_RECEIPTS'
+                ```
+            used: always
+        }
+    )
+
+    pageItem P2_RECEIPT_COUNT (
+        type: displayOnly
+        label {
+            label: Files received by APEX on this page
+            alignment: left
+        }
+        layout {
+            sequence: 10
+            region: @receipts
+            slot: regionBody
+            alignment: left
+        }
+        appearance {
+            template: @/optional
+            templateOptions: #DEFAULT#
+        }
+        source {
+            type: sqlQuerySingleValue
+            sqlQuery:
+                ```sql
+                select count(*)
+                  from apex_collections
+                 where collection_name = 'ICAP_SHOWCASE_RECEIPTS'
+                ```
+            used: always
+        }
+    )
+
+    button upload-file (
+        buttonName: UPLOAD
+        label: Upload file
+        layout {
+            sequence: 20
+            region: @upload
+            slot: create
+        }
+        appearance {
+            buttonTemplate: @/text-with-icon
+            hot: true
+            templateOptions: [
+                #DEFAULT#
+                t-Button--iconLeft
+            ]
+            icon: fa-upload
+        }
+    )
+
+    dynamicAction icap-upload-error-handler (
+        name: ICAP Upload Error Handler
+        execution {
+            sequence: 10
+        }
+        when {
+            event: ready
+        }
+
+        action plugin-fi-jaris-icap-upload-error-handler (
+            action: plugin/icapUploadErrorHandler
+            affectedElements {
+                selectionType: items
+                items: P2_FILE
+            }
+            execution {
+                sequence: 10
+            }
+        )
+
+    )
+
+    process record-receipt (
+        name: Record received temporary file
+        type: executeCode
+        source {
+            plsqlCode:
+                ```plsql
+                declare
+                    l_size number;
+                begin
+                    select dbms_lob.getlength(blob_content)
+                      into l_size
+                      from apex_application_temp_files
+                     where name = :P2_FILE;
+                
+                    if not apex_collection.collection_exists('ICAP_SHOWCASE_RECEIPTS') then
+                        apex_collection.create_collection('ICAP_SHOWCASE_RECEIPTS');
+                    end if;
+                    apex_collection.add_member(
+                        p_collection_name => 'ICAP_SHOWCASE_RECEIPTS',
+                        p_c001 => to_char(sys_extract_utc(systimestamp), 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'),
+                        p_n001 => l_size );
+                    apex_debug.info('ICAP showcase: native file reached APEX; bytes=%s', l_size);
+                    :P2_FILE := null;
+                end;
+                ```
+        }
+        execution {
+            sequence: 10
+        }
+        successMessage {
+            successMessage: File received successfully. No permanent file storage was performed.
+        }
+        error {
+            errorMessage: APEX could not confirm a received temporary file. Inspect APEX Debug and ORDS logs.
+        }
+        advanced {
+            executionMappingIdentifier: 4473089649024253
+        }
+        serverSideCondition {
+            whenButtonPressed: @upload-file
+        }
+    )
+
+)
+

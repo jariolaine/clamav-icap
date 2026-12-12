@@ -1,0 +1,86 @@
+plugin icapUploadErrorHandler (
+    name: ICAP Upload Error Handler
+    staticId: FI.JARIS.ICAP_UPLOAD_ERROR_HANDLER
+    type: dynamicAction
+    component {
+        standardAttributes: [
+            forItem
+            forJquerySelector
+        ]
+    }
+    source {
+        plsqlCode:
+            ```plsql
+            procedure render_icap_upload_errors (
+              p_dynamic_action  in            apex_plugin.t_dynamic_action
+            , p_plugin          in            apex_plugin.t_plugin
+            , p_param           in            apex_plugin.t_dynamic_action_render_param
+            , p_result          in out nocopy apex_plugin.t_dynamic_action_render_result
+            )
+            is
+              l_attribute varchar2(32767);
+              l_message   varchar2(32767);
+            begin
+            
+              l_attribute := p_plugin.attributes.get_varchar2( 'error-message' );
+              l_message   := apex_lang.get_message( p_name => l_attribute );
+            
+              -- A missing Text Message is returned as an escaped, upper-case name.
+              -- Preserve the original attribute text, including case and special characters.
+              if l_message = apex_escape.html( upper( l_attribute ) ) then
+                l_message := l_attribute;
+              end if;
+            
+              p_result.function_name := 'ICAP_UPLOAD_ERRORS.init';
+            
+              p_result.function_param.open_object;
+            
+              p_result.function_param.put(
+                'message'
+              , l_message
+              );
+            
+              p_result.function_param.close_object;
+            
+            end render_icap_upload_errors;
+            ```
+    }
+    callbacks {
+        renderProcedureName: render_icap_upload_errors
+    }
+    advanced {
+        category: execute
+    }
+    javaScript {
+        fileUrls: #PLUGIN_FILES#icap-upload-errors#MIN#.js
+    }
+    information {
+        version: 1.0.0
+        helpText:
+            ```
+            <p>Displays a native APEX error notification when ORDS rejects an uploaded file during Ajax page submission.</p>
+            <h3>Requirements</h3>
+            <ul>
+            <li>ORDS ICAP antivirus scanning must already be configured.</li>
+            <li>Upload pages must use <strong>Reload on Submit: Only for Success</strong>.</li>
+            </ul>
+            <h3>Installation</h3>
+            <ol>
+            <li>Configure <strong>Error Message</strong> in Shared Components &gt; Component Settings &gt; ICAP Upload Error Handler.</li>
+            <li>On the Global Page (Page 0), create a Dynamic Action with event <strong>Page Load</strong>.</li>
+            <li>Add a True action of type <strong>ICAP Upload Error Handler</strong>. Enable Fire on Initialization if displayed.</li>
+            </ol>
+            <h3>Affected Elements (optional)</h3>
+            <ul>
+            <li><strong>None:</strong> show a page-level error only.</li>
+            <li><strong>jQuery Selector:</strong> use <code>a-file-upload</code> on Page 0 to select native File Upload items on the current page.</li>
+            <li><strong>Item(s):</strong> select a File Upload item on an individual upload page, for example <code>P10_FILE</code>.</li>
+            </ul>
+            <p>An inline error is shown in addition to the page-level notification only when exactly one selected element resolves to a valid, live APEX item. If the selection is empty, ambiguous or invalid, only the page-level notification is shown. ORDS does not identify which file item was rejected.</p>
+            <p>Affected Elements are evaluated at Page Load, not after partial page refreshes. Use only one initialization action per page; exclude page-specific instances from the Global Page action.</p>
+            <h3>Notes</h3>
+            <p>The plug-in changes error presentation only. ORDS remains responsible for antivirus enforcement. On a matching, isolated upload rejection, the plug-in replaces the displayed APEX error stack. Full-page submission and other upload transports are not handled.</p>
+            ```
+    }
+)
+

@@ -1,0 +1,7 @@
+textMessage ICAP_UPLOAD_REJECTED (
+    message {
+        text: The selected file was rejected by antivirus scanning.
+        language: en
+    }
+)
+

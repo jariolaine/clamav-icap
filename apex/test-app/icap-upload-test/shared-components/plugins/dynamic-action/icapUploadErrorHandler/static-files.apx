@@ -1,0 +1,10 @@
+file icap-upload-errors.js (
+    mimeType: text/javascript
+    charSet: utf-8
+)
+
+file icap-upload-errors.min.js (
+    mimeType: text/javascript
+    charSet: utf-8
+)
+
