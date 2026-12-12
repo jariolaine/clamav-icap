@@ -10,6 +10,7 @@ RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
        ca-certificates clamav clamav-daemon clamav-freshclam clamdscan \
        c-icap libc-icap-mod-virus-scan libclamunrar python3 logrotate util-linux \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && usermod -aG clamav c-icap \
     && mkdir -p /opt/clamav-icap/config /var/lib/clamav \
