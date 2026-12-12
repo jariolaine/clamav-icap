@@ -1,5 +1,7 @@
 # ICAP Upload Error Handler
 
+[APEX integration overview](../README.md)
+
 Oracle APEX 26.2 Dynamic Action plug-in that displays a friendly native APEX
 error when ORDS rejects an uploaded file during antivirus scanning.
 
@@ -8,6 +10,9 @@ error when ORDS rejects an uploaded file during antivirus scanning.
 - Oracle APEX 26.2 (export format 26.2.2).
 - ORDS PL/SQL Gateway with working ICAP antivirus scanning.
 - Upload pages using Ajax page submission: **Reload on Submit: Only for Success**.
+
+See the [deployment and security requirements](../../docs/deployment.md) for
+ORDS scanner configuration and the production release gate.
 
 ## Installation
 

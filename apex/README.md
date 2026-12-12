@@ -1,5 +1,7 @@
 # Oracle APEX Integration
 
+[Back to project README](../README.md)
+
 This directory contains optional Oracle APEX components for applications using
 native ORDS ICAP antivirus scanning.
 
@@ -18,4 +20,9 @@ native ORDS ICAP antivirus scanning.
 
 The plug-in can be installed independently; the test application includes a
 preconfigured showcase page and a separate diagnostics page. No additional
-plug-in installation is required in the test application. Neither component is required to deploy or operate ClamAV–ICAP.
+plug-in installation is required in the test application. Neither component is
+required to deploy or operate ClamAV–ICAP.
+
+See the [deployment and security requirements](../docs/deployment.md) for ORDS
+and scanner setup and the [testing guide](../docs/testing.md#oracle-apex-tests)
+for automated and live validation.

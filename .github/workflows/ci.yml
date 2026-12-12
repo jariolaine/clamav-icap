@@ -28,6 +28,12 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color
       - name: Python unit tests
         run: python3 -m unittest discover -s tests -p test_unit.py -v
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: APEX regression and distribution tests
+        run: node --test apex/plugin/tests/*.test.cjs apex/test-app/tests/diagnostics.test.js
       - name: Shell syntax
         run: bash -n scripts/entrypoint.sh && bash -n tests/test_operations.sh
       - name: ShellCheck

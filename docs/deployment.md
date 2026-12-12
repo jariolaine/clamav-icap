@@ -55,6 +55,20 @@ publish this service to the internet or allow untrusted clients to access it.
   **not** restart it solely because a health check fails. For stale definitions, investigate connectivity and
   CDN errors rather than creating a restart/download loop.
 
+### Optional Oracle APEX integration
+
+After configuring and verifying ORDS ICAP scanning, Oracle APEX 26.2
+applications can optionally use the [ICAP Upload Error Handler plug-in](../apex/plugin/README.md)
+to display native, user-friendly rejection notifications.
+
+The [ICAP Upload Test and Diagnostics application](../apex/test-app/README.md)
+provides upload diagnostics, application receipt counts and a preconfigured
+plug-in showcase in a non-production environment.
+
+Neither component changes antivirus enforcement. Successful error presentation
+or an unchanged receipt count alone does not establish fail-closed behavior.
+See the [Oracle APEX integration overview](../apex/README.md).
+
 ## Compose project integration
 
 The service has no fixed `container_name`; Compose assigns a project-scoped

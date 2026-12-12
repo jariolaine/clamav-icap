@@ -9,6 +9,23 @@ ICAP verdict parsing and preview framing, signature freshness, and health-check
 scheduling and failure handling. Run the unit suite, Bash syntax checks and
 other static checks using the [testing guide](testing.md).
 
+## Oracle APEX integration validation
+
+The optional APEX components have separate verification requirements:
+
+| Validation | Scope |
+| --- | --- |
+| Node.js regression tests | Simulated browser behavior and rejection handling |
+| Distribution consistency tests | Source, standalone SQL and APEXlang export consistency |
+| APEXlang validation | Export validity for the target APEX environment |
+| Live APEX testing | Actual native API, item and notification behavior |
+| Live ORDS and scanner testing | Actual upload acceptance and rejection |
+
+Use the [testing guide](testing.md#oracle-apex-tests), [plug-in guide](../apex/plugin/README.md)
+and [test application guide](../apex/test-app/README.md). Record the tested
+APEX and ORDS versions and live acceptance results for each release. Passing
+simulated tests or displaying an error is not proof of antivirus enforcement.
+
 ## Deployment validation
 
 The full Docker integration and operations suites, CI/security workflows and

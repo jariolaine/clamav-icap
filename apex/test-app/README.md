@@ -1,5 +1,7 @@
 # ICAP Upload Test and Diagnostics
 
+[APEX integration overview](../README.md)
+
 Complete Oracle APEX 26.2 APEXlang application export for testing native ORDS
 ICAP antivirus scanning. The application uses native file uploads and page
 submission, with a browser-local diagnostic observer on page 1 and a
@@ -123,10 +125,10 @@ configuration is required. The Global Page is empty.
 
 The showcase uses **Reload on Submit: Only for Success** and has no custom page
 JavaScript or diagnostic observer. Its `ICAP_SHOWCASE_RECEIPTS` session
-collection is independent of page 1. The default Error Message is provided by
-the plug-in. To demonstrate Text Message lookup, optionally set Error Message to
-`ICAP_UPLOAD_REJECTED` (already defined in Shared Components > Text Messages)
-in Shared Components > Component Settings > ICAP Upload Error Handler.
+collection is independent of page 1. The plug-in is already configured to use
+the `ICAP_UPLOAD_REJECTED` Text Message, demonstrating server-side message
+resolution. The setting is in Shared Components > Component Settings >
+ICAP Upload Error Handler.
 
 | Test | Expected result |
 | --- | --- |
@@ -160,10 +162,10 @@ Run the browser simulation regression tests (Node.js 18+):
 node --test tests/diagnostics.test.js
 ```
 
-These tests exercise the exported diagnostic JavaScript. From the repository
-root, run both the diagnostic and plug-in tests with
-`node --test apex/plugin/tests/*.test.cjs apex/test-app/tests/diagnostics.test.js`. They
-are not a substitute for APEXlang compiler validation or live ORDS testing.
+These tests exercise the exported diagnostic JavaScript. See the
+[project testing guide](../../docs/testing.md#oracle-apex-tests) for the full
+APEX regression and consistency suite. The tests are not a substitute for
+APEXlang compiler validation or live ORDS testing.
 After making changes in App Builder, re-export the complete application in
 APEXlang into this directory (`apex/test-app/`). Keep the generated
 `icap-upload-test/` directory name so subsequent exports do not require manual
