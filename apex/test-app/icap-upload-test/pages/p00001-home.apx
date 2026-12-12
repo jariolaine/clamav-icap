@@ -1,0 +1,275 @@
+page 1 (
+    name: Diagnostics
+    alias: HOME
+    title: ICAP Upload Test and Diagnostics
+    appearance {
+        pageTemplate: @/standard
+        templateOptions: #DEFAULT#
+    }
+    navigation {
+        warnOnUnsavedChanges: false
+    }
+    javaScript {
+        fileUrls: #APP_FILES#antivirus-debug.js
+    }
+    security {
+        authorizationScheme: mustNotBePublicUser
+    }
+
+    region diagnostics (
+        name: Browser diagnostics and error matching
+        type: staticContent
+        source {
+            htmlCode:
+                ```html
+                <p>Use the native submit button first. The comparison buttons explicitly choose APEX Ajax or full-page submission. Neither replaces the APEX upload transport.</p>
+                <p><button type="button" class="t-Button" id="icap-submit-ajax">Submit using Ajax</button>
+                <button type="button" class="t-Button" id="icap-submit-full">Submit using full page</button></p>
+                <fieldset>
+                  <legend>Optional exact response match</legend>
+                  <p><label><input id="icap-enable-matching" type="checkbox"> Enable custom inline rejection message</label></p>
+                  <p><label for="icap-match-path">Observed submit path (same origin, no query string)</label><br>
+                  <input id="icap-match-path" class="text_field apex-item-text" type="text" placeholder="/ords/wwv_flow.accept" value="/ords/wwv_flow.accept" size="40" autocomplete="off"></p>
+                  <p><label for="icap-match-status">Observed HTTP error status</label><br>
+                  <input id="icap-match-status" class="number_field apex-item-text" type="number" min="400" max="599" value="400"></p>
+                  <p><label for="icap-match-field">Exact top-level JSON field</label><br>
+                  <input id="icap-match-field" class="text_field apex-item-text" type="text" value="message" autocomplete="off"></p>
+                  <p><label for="icap-match-value">Exact field value (case-sensitive)</label><br>
+                  <input id="icap-match-value" class="text_field apex-item-text" type="text" placeholder="File Infected." value="File Infected." size="40" autocomplete="off"></p>
+                </fieldset>
+                <p>Matching is off by default. The preset values reflect an observed ORDS rejection; confirm them in your environment. When enabled and matched, the observer replaces the displayed error stack after Ajax completion. It does not change antivirus enforcement.</p>
+                <p><label><input id="icap-show-values" type="checkbox"> Include selected JSON error values in local diagnostics (may contain sensitive details)</label></p>
+                <span id="icap-rejection-message" hidden>&{ICAP_UPLOAD_REJECTED}.</span>
+                <p><button type="button" class="t-Button" id="icap-clear-output">Clear diagnostics</button></p>
+                <pre id="icap-diagnostic-output" role="log" aria-label="Upload diagnostic output" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto">Waiting for observer...</pre>
+                <p>Diagnostics are browser-local and disappear on navigation. Inspect Developer Tools, Network with Preserve log enabled if no Ajax event appears.</p>
+                ```
+        }
+        layout {
+            sequence: 40
+            slot: body
+        }
+        appearance {
+            template: @/standard
+            templateOptions: #DEFAULT#
+        }
+    )
+
+    region instructions (
+        name: Test procedure
+        type: staticContent
+        source {
+            htmlCode:
+                ```html
+                <p>Use this authenticated test page only in a non-production environment with ORDS ICAP scanning enabled.</p>
+                <ol>
+                  <li>Upload a harmless clean file. Verify the server receipt count increases.</li>
+                  <li>Upload an official EICAR antivirus test file. Verify ORDS rejects the request and the receipt count does not increase after reopening this page.</li>
+                  <li>Use the diagnostics below and the browser Network tab to identify the real ORDS response.</li>
+                </ol>
+                <p>Receipt means the file reached APEX processing, not that scanning was independently proven. Correlate with ClamAV-ICAP logs. No uploaded BLOB is permanently stored by this app.</p>
+                ```
+        }
+        layout {
+            sequence: 10
+            slot: body
+        }
+        appearance {
+            template: @/standard
+            templateOptions: #DEFAULT#
+        }
+    )
+
+    region receipts (
+        name: Server receipts (current APEX session)
+        type: staticContent
+        source {
+            htmlCode: <p>The process records only a timestamp and byte count in an APEX session collection. Reopen or refresh the page after a rejected request to check that this counter is unchanged. Sign out or start a new session to reset it.</p>
+        }
+        layout {
+            sequence: 30
+            slot: body
+        }
+        appearance {
+            template: @/standard
+            templateOptions: #DEFAULT#
+        }
+    )
+
+    region upload (
+        name: Native file upload
+        type: staticContent
+        layout {
+            sequence: 20
+            slot: body
+        }
+        appearance {
+            template: @/standard
+            templateOptions: #DEFAULT#
+        }
+    )
+
+    pageItem P1_FILE (
+        type: fileUpload
+        label {
+            label: Test file
+            alignment: above
+        }
+        display {
+            displayAs: blockDropzone
+        }
+        storage {
+            type: appTempFiles
+            purgeFileAt: endOfRequest
+        }
+        layout {
+            sequence: 10
+            region: @upload
+            slot: regionBody
+        }
+        validation {
+            valueRequired: true
+        }
+    )
+
+    pageItem P1_LAST_RECEIPT (
+        type: displayOnly
+        label {
+            label: Last receipt (UTC and bytes)
+            alignment: left
+        }
+        layout {
+            sequence: 20
+            region: @receipts
+            slot: regionBody
+            alignment: left
+        }
+        appearance {
+            template: @/optional
+            templateOptions: #DEFAULT#
+        }
+        source {
+            type: sqlQuerySingleValue
+            sqlQuery:
+                ```sql
+                select case when count(*) = 0 then 'None'
+                            else max(c001) keep (dense_rank last order by seq_id)
+                                 || ' / ' ||
+                                 to_char(max(n001) keep (dense_rank last order by seq_id))
+                       end
+                  from apex_collections
+                 where collection_name = 'ICAP_TEST_RECEIPTS'
+                ```
+            used: always
+        }
+    )
+
+    pageItem P1_RECEIPT_COUNT (
+        type: displayOnly
+        label {
+            label: Files received by APEX
+            alignment: left
+        }
+        layout {
+            sequence: 10
+            region: @receipts
+            slot: regionBody
+            alignment: left
+        }
+        appearance {
+            template: @/optional
+            templateOptions: #DEFAULT#
+        }
+        source {
+            type: sqlQuerySingleValue
+            sqlQuery:
+                ```sql
+                select count(*)
+                  from apex_collections
+                 where collection_name = 'ICAP_TEST_RECEIPTS'
+                ```
+            used: always
+        }
+    )
+
+    button upload-file (
+        buttonName: UPLOAD
+        label: Upload (native submit)
+        layout {
+            sequence: 20
+            region: @upload
+            slot: create
+        }
+        appearance {
+            buttonTemplate: @/text
+            hot: true
+            templateOptions: #DEFAULT#
+        }
+    )
+
+    dynamicAction initialize-observer (
+        name: Initialize upload diagnostics
+        execution {
+            sequence: 10
+        }
+        when {
+            event: ready
+        }
+
+        action observer-init (
+            action: executeJsCode
+            settings {
+                jsCode: ICAP_UPLOAD_TEST.init();
+            }
+            execution {
+                sequence: 10
+            }
+        )
+
+    )
+
+    process record-receipt (
+        name: Record received temporary file
+        type: executeCode
+        source {
+            plsqlCode:
+                ```plsql
+                declare
+                    l_size number;
+                begin
+                    select dbms_lob.getlength(blob_content)
+                      into l_size
+                      from apex_application_temp_files
+                     where name = :P1_FILE;
+                
+                    if not apex_collection.collection_exists('ICAP_TEST_RECEIPTS') then
+                        apex_collection.create_collection('ICAP_TEST_RECEIPTS');
+                    end if;
+                    apex_collection.add_member(
+                        p_collection_name => 'ICAP_TEST_RECEIPTS',
+                        p_c001 => to_char(sys_extract_utc(systimestamp), 'YYYY-MM-DD"T"HH24:MI:SS.FF3"Z"'),
+                        p_n001 => l_size );
+                    apex_debug.info('ICAP test: native file reached APEX; bytes=%s', l_size);
+                    :P1_FILE := null;
+                end;
+                ```
+        }
+        execution {
+            sequence: 10
+        }
+        successMessage {
+            successMessage: File received by APEX. No permanent file storage was performed.
+        }
+        error {
+            errorMessage: APEX could not confirm a received temporary file. Inspect APEX Debug and ORDS logs.
+        }
+        advanced {
+            executionMappingIdentifier: 4044914710196668
+        }
+        serverSideCondition {
+            whenButtonPressed: @upload-file
+        }
+    )
+
+)
+

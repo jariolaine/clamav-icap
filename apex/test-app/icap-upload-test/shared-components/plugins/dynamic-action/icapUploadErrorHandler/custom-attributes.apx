@@ -1,0 +1,38 @@
+customAttribute error-message (
+    apexlangName: errorMessage
+    attribute: 1
+    name: Error Message
+    scope: app
+    validation {
+        required: true
+    }
+    appearance {
+        sequence: 10
+    }
+    default {
+        value: The selected file was rejected by antivirus scanning. Please select another file.
+    }
+    help {
+        helpText:
+            ```
+            <p>Enter the error text to display when ORDS rejects an uploaded file, or the name of an APEX Text Message defined in Shared Components.</p>
+            <p>This required application-level setting applies to all instances of the plug-in.</p>
+            <ul>
+            <li><strong>Literal text:</strong> the entered text is displayed with its original case and special characters.</li>
+            <li><strong>Text Message name:</strong> the render procedure resolves the message in the current application language. The <strong>Used in JavaScript</strong> setting is not required.</li>
+            </ul>
+            <p>If the lookup result matches the HTML-escaped, uppercase attribute value, the original attribute is used as literal text. Use a distinct message name to avoid ambiguity.</p>
+            ```
+    }
+    examples {
+        examples:
+            ```
+            <p><strong>Literal text</strong></p>
+            <pre>The selected file was rejected by antivirus scanning. Please select another file.</pre>
+            <p><strong>APEX Text Message name</strong></p>
+            <pre>ICAP_UPLOAD_REJECTED</pre>
+            <p>Create the Text Message in Shared Components and add translations as needed.</p>
+            ```
+    }
+)
+

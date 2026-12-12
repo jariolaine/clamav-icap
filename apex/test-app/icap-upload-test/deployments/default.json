@@ -1,0 +1,8 @@
+{
+  "app": {
+    "id": 105,
+    "sessionStateProtection": {
+      "allowUrlsCreatedAfter": "2026-12-12T09:55:05"
+    }
+  }
+}

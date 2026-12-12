@@ -64,6 +64,27 @@ reload under load, resource exhaustion, graceful shutdown, and the actual
 ORDS/APEX upload outcome for every case. These require real binaries/fixtures
 and are not claimed as executed.
 
+## Oracle APEX tests
+
+From the repository root, run the dependency-free JavaScript regression and
+export consistency tests using Node.js 24 LTS (the version line used in CI):
+
+```bash
+node --test apex/plugin/tests/*.test.cjs apex/test-app/tests/diagnostics.test.js
+```
+
+These tests cover native submission tracking, ORDS rejection matching,
+page-level and inline errors, concurrent Ajax safeguards, diagnostic observer
+behavior and consistency of the JavaScript, PL/SQL and key plug-in metadata
+across source and exports. They simulate browser behavior; they do not run
+Oracle APEX or ORDS.
+
+Validate the APEXlang export in a development workspace and follow the live
+acceptance checks in the [test application guide](../apex/test-app/README.md).
+See the [plug-in guide](../apex/plugin/README.md) for component configuration
+and source maintenance. Neither simulated nor presentation tests replace the
+[mandatory upload policy](deployment.md#mandatory-upload-policy-production-release-gate).
+
 ## GitHub Actions
 
 CI and security jobs use native GitHub-hosted `ubuntu-26.04` (AMD64) and
@@ -75,9 +96,11 @@ Dependabot proposes weekly GitHub Actions and Docker dependency updates.
 Review those updates rather than automatically merging them. Check the
 ARG-based Ubuntu image default manually if Dependabot cannot resolve it.
 
-CI runs unit, Bash, ShellCheck, Compose and actionlint checks on pushes, pull
-requests and manual dispatch. The actionlint 1.7.12 archive is verified against
-its published SHA-256 checksum before execution. Its temporary runner-label
+CI runs Python unit, APEX regression and distribution consistency, Bash,
+ShellCheck, Compose and actionlint checks on pushes, pull requests and manual
+dispatch. The APEX suite runs once in the unit/static job using Node.js 24 LTS.
+The actionlint 1.7.12 archive is verified against its published SHA-256 checksum
+before execution. Its temporary runner-label
 exceptions are limited to the two Ubuntu 26.04 runner labels; update the
 version and checksum together.
 CI validates all Compose file combinations and uses the source-build override,
@@ -104,10 +127,12 @@ unfixed findings separately; a green gate is not proof of a vulnerability-free
 image. Pin the base-image digest under your release process; the default tag is
 mutable.
 
-Stable release publication repeats unit, integration, recovery and vulnerability
-checks on each exact candidate image, with the publishing override enabled for
-host-side tests (without the source-build override). Both native builds must succeed before
-the index is assembled, attested and promoted to release tags. See
+Stable release publication first runs the APEX suite once against the release
+revision, before either native build starts. It repeats scanner unit,
+integration, recovery and vulnerability checks for each platform, with the
+publishing override enabled for host-side tests (without the source-build
+override). Both native builds must succeed before the index is assembled,
+attested and promoted to release tags. See
 [releasing](releasing.md) for registry permissions and release procedures.
 
 See also the [deployment release gate](deployment.md#mandatory-upload-policy-production-release-gate) and [verification status](verification.md).

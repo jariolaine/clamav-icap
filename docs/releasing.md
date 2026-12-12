@@ -1,4 +1,4 @@
-# Publishing container images
+# Releasing the project
 
 [Back to README](../README.md)
 
@@ -7,6 +7,8 @@ Official images are published to `ghcr.io/jariolaine/clamav-icap` by the
 A tag push alone does not publish an image. Pre-releases are skipped. The
 release workflow publishes a shared Linux AMD64/ARM64 image index. Both
 platforms must pass the same integration, operations and vulnerability gates.
+The optional [Oracle APEX components](../apex/README.md) are distributed with
+the project source and can also be attached as release assets.
 
 ## Repository and package settings
 
@@ -27,11 +29,13 @@ platforms must pass the same integration, operations and vulnerability gates.
 1. Merge changes to `main` and review successful CI and security results for
    the release revision, including unfixed vulnerabilities. Verify the real
    ORDS/APEX upload policy separately. See [deployment](deployment.md).
+   Complete the [APEX component release checks](#apex-components) before publishing.
 2. Create and publish a GitHub Release with a stable tag of the form `vX.Y.Z`
-   targeting the tested commit. Use GitHub Releases for release notes. Mark the
-   newest stable release as Latest.
-3. Monitor both native build jobs (`ubuntu-26.04` and `ubuntu-26.04-arm`).
-   Each builds once with Buildx, verifies the architecture, tests the local
+   targeting the tested commit. Use GitHub Releases for release notes and attach
+   the plug-in SQL from that revision as described below. Mark the newest stable
+   release as Latest.
+3. Monitor the APEX validation job, then both native build jobs
+   (`ubuntu-26.04` and `ubuntu-26.04-arm`). Each builds once with Buildx, verifies the architecture, tests the local
    candidate, removes the disposable deployment, generates a CycloneDX SBOM
    and complete vulnerability report, and blocks fixable high/critical issues.
 4. Each successful job pushes its own candidate and attests the platform digest
@@ -57,6 +61,41 @@ candidate tags may remain after failures or success. Retain the published
 index, its child manifests and their attestations; remove obsolete candidate
 references only with care, because deleting a package version may also delete
 release tags sharing that digest or child manifests needed by a release.
+
+## APEX components
+
+Before publishing a stable release:
+
+1. Run the APEX regression and export consistency suite from the repository
+   root (see [testing](testing.md#oracle-apex-tests)). The release workflow also
+   runs this suite once, before both native container builds.
+2. Review the standalone plug-in SQL, source files and the plug-in copy in the
+   APEXlang export. The plug-in has an independent version; increment it when
+   appropriate for plug-in changes, not for every container release. Re-export
+   changed components natively as described in the [plug-in guide](../apex/plugin/README.md).
+3. Validate the APEXlang application and perform live showcase and diagnostic
+   acceptance tests in a development workspace using the
+   [test application guide](../apex/test-app/README.md). Record tested APEX and
+   ORDS versions and relevant results in the release notes.
+4. From the tested release revision, manually attach the importable SQL file
+   [`dynamic_action_plugin_fi_jaris_icap_upload_error_handler.sql`](../apex/plugin/dist/dynamic_action_plugin_fi_jaris_icap_upload_error_handler.sql)
+   to the GitHub Release. This is the standalone plug-in installation asset.
+   Optionally attach a separate `icap-upload-test.zip` containing the complete
+   APEXlang application, including hidden metadata files. To create it from the
+   intended release tag (replace `vX.Y.Z`):
+
+   ```bash
+   git archive --format=zip --prefix=icap-upload-test/ \
+     --output=icap-upload-test.zip vX.Y.Z:apex/test-app/icap-upload-test
+   ```
+
+   The automatically generated project source archives already include both
+   APEX components and their documentation. Link to the test application guide
+   in the release notes if providing the separate application archive.
+
+The workflow publishes container images only; APEX assets are attached manually
+and do not have the container image attestations. A visible release or a
+successful JavaScript test run does not establish live deployment readiness.
 
 ## Image tags and verification
 

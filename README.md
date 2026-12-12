@@ -19,6 +19,10 @@ for **Oracle REST Data Services (ORDS)** file upload scanning.
   hourly by default.
 - **Docker logging and recovery:** View scan results using `docker compose logs`;
   supervised service failures trigger container restart.
+- **Oracle APEX integration:** Optional Dynamic Action plug-in providing native
+  error notifications when ORDS rejects an uploaded file.
+- **APEX test application:** Complete APEXlang application for upload diagnostics
+  and demonstrating the plug-in.
 
 ## Prerequisites
 
@@ -133,6 +137,25 @@ for custom bind addresses, ports and parent Compose projects.
 > Follow the [deployment release gate](docs/deployment.md#mandatory-upload-policy-production-release-gate)
 > and validate your actual ORDS/APEX integration.
 
+## Oracle APEX Integration
+
+Optional components for Oracle APEX 26.2 applications using native ORDS ICAP
+antivirus scanning:
+
+- [ICAP Upload Error Handler](apex/plugin/README.md): reusable Dynamic Action
+  plug-in for native page-level and optional inline rejection messages.
+- [ICAP Upload Test and Diagnostics](apex/test-app/README.md): self-contained
+  APEXlang application with upload diagnostics and a preconfigured plug-in
+  showcase.
+
+The plug-in uses native APEX page submission and error notification APIs;
+no custom upload transport or additional REST endpoint is required. Neither
+component is required to deploy or operate the scanner. ORDS remains
+responsible for antivirus enforcement.
+
+See the [Oracle APEX integration overview](apex/README.md) for requirements
+and component documentation.
+
 ## Testing & Verification
 
 ### 1. Check the ICAP service
@@ -214,10 +237,25 @@ uploads. `docker compose down` preserves the virus definition volume;
 
 ## Documentation
 
+### Deployment and operations
+
+- [Deployment and security requirements](docs/deployment.md)
 - [Configuration reference](docs/configuration.md)
 - [Health checks and troubleshooting](docs/health-checks.md)
 - [Logging and retention](docs/logging.md)
-- [Deployment and security requirements](docs/deployment.md)
+
+### Oracle APEX
+
+- [Integration overview](apex/README.md)
+- [ICAP Upload Error Handler plug-in](apex/plugin/README.md)
+- [Test and diagnostics application](apex/test-app/README.md)
+
+### Testing and maintenance
+
 - [Testing and release validation](docs/testing.md)
 - [Verification status](docs/verification.md)
+- [Releasing the project](docs/releasing.md)
+
+### Project information
+
 - [Release notes](https://github.com/jariolaine/clamav-icap/releases) · [Security policy](SECURITY.md) · [MIT License](LICENSE)
