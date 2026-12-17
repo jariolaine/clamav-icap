@@ -1,18 +1,22 @@
-.git
-.github
-.env
-__pycache__
-**/__pycache__
-tests
-*.zip
-apex/
-docs/
+# Deny by default. Only the root Dockerfile and explicitly tracked runtime
+# inputs are in the build context, even when local secret files exist.
+**
+!Dockerfile
 
-# Host-side CI and publishing tools are not part of the scanner image.
-scripts/check_release.py
-scripts/promote_release.py
-scripts/install-trivy.sh
-scripts/scan-container.sh
-security-reports/
-published-reports/
-release-reports/
+# Re-exclude directory contents after opening the parent for traversal.
+!config/
+config/**
+!config/c-icap.policy.conf
+!config/clamd.conf
+!config/clamd_mod.conf
+!config/freshclam.conf
+!config/logrotate.conf
+!config/virus_scan.conf
+
+!scripts/
+scripts/**
+!scripts/configure.py
+!scripts/entrypoint.sh
+!scripts/health.py
+!scripts/log_process.py
+!scripts/probe.py

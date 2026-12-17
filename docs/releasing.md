@@ -66,9 +66,10 @@ the project source and can also be attached as release assets.
 3. Monitor the release preflight (stable tag, exact commit, default-branch
    ancestry and successful full CI on that commit), then the APEX validation
    job and both native build jobs
-   (`ubuntu-26.04` and `ubuntu-26.04-arm`). Each builds once with Buildx, verifies the architecture, tests the local
-   candidate, removes the disposable deployment and scans the exact tested
-   local image using the same checksum-verified Trivy installer and scan
+   (`ubuntu-26.04` and `ubuntu-26.04-arm`). Each builds once with Buildx,
+   applies the final OCI labels before testing, verifies the architecture and
+   label values, tests the local candidate, removes the disposable deployment
+   and scans the exact tested local image using the same checksum-verified Trivy installer and scan
    script as the security workflow. It generates a CycloneDX SBOM and complete
    vulnerability report, and blocks fixable HIGH/CRITICAL findings. The
    scanner records and checks the local image ID before promotion; scanner,
@@ -79,18 +80,20 @@ the project source and can also be attached as release assets.
    PR build is insufficient. If a partial workflow rerun does not include that
    required job in its current attempt, rerun all CI jobs and wait for success.
 4. Each successful job checks its tested local image ID, pushes that exact
-   candidate, verifies the registry platform manifest against the ID (both
-   classic and containerd image stores are supported), and attests the digest
-   (provenance and SBOM). The publish job requires both successful jobs, creates
-   a candidate index from their exact digests, verifies the two Linux platform
-   descriptors, attests the index, then promotes that digest without rebuilding.
+   candidate, verifies the registry platform manifest against the ID (the
+   identity check accepts config or manifest IDs), requires OCI manifest media
+   types, and attests the digest (provenance and SBOM). The publish job requires
+   both successful jobs, creates a candidate OCI index from their exact digests
+   with the final metadata annotations, verifies the two Linux platform
+   descriptors and annotation values, attests the index, then promotes that
+   digest without rebuilding.
    Each release tag is checked against the index digest. If either platform
    fails its gate, no release tags are promoted.
 5. Review `release-reports-amd64` and `release-reports-arm64` (30-day retention)
    and the job summary. Each platform artifact contains its SBOM, all-severity
-   vulnerability JSON, fixable HIGH/CRITICAL report, local image ID and
-   available integration diagnostics. Verify anonymous pulls, the index and
-   both platform digests and attestations. Scheduled and manual security runs
+   vulnerability JSON, fixable HIGH/CRITICAL report, local image ID, verified
+   image labels and available integration diagnostics. Verify anonymous pulls,
+   the index and both platform digests and attestations. Scheduled and manual security runs
    also scan the actual published latest image by immutable digest.
 
 A GitHub Release can be visible before the image is ready; monitor the job and
@@ -151,6 +154,31 @@ The workflow publishes container images only; APEX assets are attached manually
 and do not have the container image attestations. A visible release or a
 successful JavaScript test run does not establish live deployment readiness.
 
+## OCI metadata
+
+Each platform image configuration contains these standard
+`org.opencontainers.image.*` labels:
+
+| Suffix | Value |
+| --- | --- |
+| `title` | ClamAV ICAP for Oracle ORDS |
+| `description` | Purpose of the scanner |
+| `source`, `url` | GitHub repository URL |
+| `licenses` | MIT (project code; bundled packages retain their own licenses) |
+| `version` | Stable release version without the leading v |
+| `revision` | Full validated release commit SHA |
+
+The OCI index contains matching annotations. The workflow explicitly requests
+OCI media types with `--output type=docker,oci-mediatypes=true` when loading
+each tested candidate locally. Releases require that the runner image store
+preserve OCI platform manifests; Docker manifest lists cannot carry these OCI
+index annotations. A mismatch fails closed before promotion. If a candidate
+push returns a Docker manifest instead, inspect the runner's Buildx and
+Docker image-store configuration before attempting another release; do not
+remove the manifest check or recreate a previously published fixed tag.
+The index is assembled with its annotations before provenance attestation:
+changing annotations later would change its digest.
+
 ## Image tags and verification
 
 A stable release publishes fixed `X.Y.Z`, `vX.Y.Z` and `sha-<full commit SHA>`. If it is the
@@ -170,6 +198,18 @@ actual `sha256:...` value):
 DIGEST=sha256:REPLACE_WITH_RELEASE_DIGEST
 gh attestation verify "oci://ghcr.io/jariolaine/clamav-icap@$DIGEST" \
   --repo jariolaine/clamav-icap
+```
+
+Inspect the published index metadata and its AMD64 child image's labels
+using immutable digests:
+
+```bash
+IMAGE=ghcr.io/jariolaine/clamav-icap
+docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | jq '{mediaType, annotations, manifests}'
+AMD64_DIGEST=$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | \
+  jq -er '.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest')
+docker pull --platform linux/amd64 "$IMAGE@$AMD64_DIGEST"
+docker image inspect "$IMAGE@$AMD64_DIGEST" --format '{{json .Config.Labels}}' | jq
 ```
 
 The index attestation covers assembly of the tested images. Verify each child
