@@ -11,3 +11,8 @@ docs/
 # Host-side CI and publishing tools are not part of the scanner image.
 scripts/check_release.py
 scripts/promote_release.py
+scripts/install-trivy.sh
+scripts/scan-container.sh
+security-reports/
+published-reports/
+release-reports/

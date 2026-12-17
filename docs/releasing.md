@@ -67,8 +67,13 @@ the project source and can also be attached as release assets.
    ancestry and successful full CI on that commit), then the APEX validation
    job and both native build jobs
    (`ubuntu-26.04` and `ubuntu-26.04-arm`). Each builds once with Buildx, verifies the architecture, tests the local
-   candidate, removes the disposable deployment, generates a CycloneDX SBOM
-   and complete vulnerability report, and blocks fixable high/critical issues.
+   candidate, removes the disposable deployment and scans the exact tested
+   local image using the same checksum-verified Trivy installer and scan
+   script as the security workflow. It generates a CycloneDX SBOM and complete
+   vulnerability report, and blocks fixable HIGH/CRITICAL findings. The
+   scanner records and checks the local image ID before promotion; scanner,
+   database or report errors also block publication.
+   See [container security scanning](testing.md#container-security-scanning).
    The preflight requires the latest applicable push or manual CI run on the
    default branch, including its successful `CI required` job. A successful
    PR build is insufficient. If a partial workflow rerun does not include that
@@ -82,8 +87,11 @@ the project source and can also be attached as release assets.
    Each release tag is checked against the index digest. If either platform
    fails its gate, no release tags are promoted.
 5. Review `release-reports-amd64` and `release-reports-arm64` (30-day retention)
-   and the job summary. Verify anonymous pulls, the index and both platform
-   digests and attestations.
+   and the job summary. Each platform artifact contains its SBOM, all-severity
+   vulnerability JSON, fixable HIGH/CRITICAL report, local image ID and
+   available integration diagnostics. Verify anonymous pulls, the index and
+   both platform digests and attestations. Scheduled and manual security runs
+   also scan the actual published latest image by immutable digest.
 
 A GitHub Release can be visible before the image is ready; monitor the job and
 only announce image availability after publication succeeds. The exact version
