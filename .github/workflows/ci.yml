@@ -1,13 +1,17 @@
 name: Validate and integration-test
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
 jobs:
   unit:
     runs-on: ubuntu-26.04
@@ -28,6 +32,8 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color
       - name: Python unit tests
         run: python3 -m unittest discover -s tests -p test_unit.py -v
+      - name: Release policy unit tests
+        run: python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -48,7 +54,7 @@ jobs:
   build-platform:
     needs: unit
     # The integration job builds its own image on main pushes/manual runs.
-    if: github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     strategy:
       fail-fast: false
       matrix:
@@ -70,24 +76,11 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.build.yml build --pull
           [[ $(docker image inspect clamav-icap:local --format '{{.Os}}/{{.Architecture}}') == "linux/$ARCH" ]]
 
-  # Keep a single stable required check for branch protection.
-  build:
-    needs: [unit, build-platform]
-    if: always() && github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    steps:
-      - name: Require both platform builds
-        env:
-          UNIT_RESULT: ${{ needs.unit.result }}
-          BUILD_RESULT: ${{ needs.build-platform.result }}
-        run: '[[ "$UNIT_RESULT" == success && "$BUILD_RESULT" == success ]]'
-
   integration:
     needs: unit
     # Cold CDN downloads may be rate-limited on shared CI runners. Run manually
     # or for pushes on the repository's main branch (not untrusted PRs).
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     strategy:
       fail-fast: false
       matrix:
@@ -99,7 +92,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
+      COMPOSE_PATH_SEPARATOR: ':'
+      COMPOSE_PROJECT_NAME: clamav-icap-ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.architecture }}
       COMPOSE_FILE: docker-compose.yml:docker-compose.build.yml:docker-compose.publish.yml
+      CLAMAV_ICAP_BIND_ADDRESS: 127.0.0.1
+      CLAMAV_ICAP_BIND_PORT: '1344'
+      ICAP_HOST: 127.0.0.1
+      ICAP_PORT: '1344'
       CLAMAV_ICAP_MAX_FILE_SIZE: 1M
       CLAMAV_ICAP_MAX_SCAN_SIZE: 2M
       TEST_FILE_LIMIT_BYTES: 1048576
@@ -146,3 +145,38 @@ jobs:
         if: always()
         run: |
           printf '## Integration checks: %s\nSee the architecture-specific integration-diagnostics artifact for container logs.\n' '${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
+
+  required:
+    name: CI required
+    needs: [unit, build-platform, integration]
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the correct CI tier
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          UNIT_RESULT: ${{ needs.unit.result }}
+          BUILD_RESULT: ${{ needs.build-platform.result }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
+        run: |
+          python3 -B scripts/check_release.py ci-result \
+            --event "$EVENT_NAME" --ref "$EVENT_REF" --default-branch "$DEFAULT_BRANCH" \
+            --unit "$UNIT_RESULT" --build "$BUILD_RESULT" --integration "$INTEGRATION_RESULT"
+
+  # Compatibility check until branch protection requires CI required.
+  build:
+    needs: required
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the CI gate
+        env:
+          REQUIRED_RESULT: ${{ needs.required.result }}
+        run: '[[ "$REQUIRED_RESULT" == success ]]'

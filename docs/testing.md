@@ -7,11 +7,18 @@ model suite also requires Docker Compose v2.
 
 ```bash
 python3 -m unittest discover -s tests -p test_unit.py -v
+python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
 python3 tests/test_compose.py
 bash -n scripts/entrypoint.sh
 bash -n tests/test_operations.sh
 shellcheck scripts/entrypoint.sh tests/test_operations.sh  # if installed
 ```
+
+The release policy suite verifies event-specific required CI outcomes, exact
+default-branch workflow-run selection (including pagination and reruns),
+platform manifest identity for both Docker image stores, and fail-closed fixed
+registry alias promotion using mocked API and registry responses. It requires
+no credentials, Docker or network access.
 
 The Compose model suite checks all four file combinations, verifies that bind
 variables cannot publish ports by themselves, and tests defaults and custom
@@ -97,8 +104,8 @@ Review those updates rather than automatically merging them. Check the
 ARG-based Ubuntu image default manually if Dependabot cannot resolve it.
 
 CI runs Python unit, APEX regression and distribution consistency, Bash,
-ShellCheck, Compose and actionlint checks on pushes, pull requests and manual
-dispatch. The APEX suite runs once in the unit/static job using Node.js 24 LTS.
+ShellCheck, Compose, release-policy and actionlint checks on branch pushes,
+pull requests and manual dispatch. Tag pushes do not trigger this workflow. The APEX suite runs once in the unit/static job using Node.js 24 LTS.
 The actionlint 1.7.12 archive is verified against its published SHA-256 checksum
 before execution. Its temporary runner-label
 exceptions are limited to the two Ubuntu 26.04 runner labels; update the
@@ -106,11 +113,16 @@ version and checksum together.
 CI validates all Compose file combinations and uses the source-build override,
 not the published image. Native integration jobs select the publishing override
 explicitly for host-side tests. After unit checks succeed, pull requests and non-main
-pushes build both native Docker images without starting them. The aggregate
-`build` status check requires both builds and the unit job to succeed, preserving
-existing branch protection rules. Main pushes and manual dispatch instead build
-and run the full integration/operations suite on both architectures. Superseded
-runs are cancelled. Architecture-specific container diagnostics are uploaded
+pushes build both native Docker images without starting them. Default-branch
+pushes and manual dispatch instead build and run the full integration/operations
+suite on both architectures. The stable aggregate `CI required` runs for every
+CI event and requires the unit job and the intended tier to succeed, with only
+the other tier intentionally skipped. Unexpected skips, failures and
+cancellations do not satisfy the gate. The default branch is taken from
+repository context. The old `build` check delegates to `CI required` during
+branch-protection migration; require `CI required` after the transition.
+A green PR check is a build gate, not evidence that the full main integration
+tier has passed. Superseded runs are cancelled. Architecture-specific container diagnostics are uploaded
 for seven days and the disposable deployment is removed even if a test fails
 (subject to runner availability and timeouts).
 Cold CI runners can hit ClamAV CDN limits. Use a compliant internal mirror or a
@@ -127,12 +139,16 @@ unfixed findings separately; a green gate is not proof of a vulnerability-free
 image. Pin the base-image digest under your release process; the default tag is
 mutable.
 
-Stable release publication first runs the APEX suite once against the release
-revision, before either native build starts. It repeats scanner unit,
+Stable release publication first verifies the stable release tag, exact
+default-branch commit ancestry and the successful full CI tier on that exact
+commit. It then runs the APEX suite once against the release revision, before
+either native build starts. It repeats scanner unit,
 integration, recovery and vulnerability checks for each platform, with the
 publishing override enabled for host-side tests (without the source-build
-override). Both native builds must succeed before the index is assembled,
-attested and promoted to release tags. See
+override). Both native builds must succeed and the pushed manifests must
+match their tested local image identities before the index is assembled,
+attested and promoted to release tags. Fixed aliases cannot be overwritten
+with different digests. See
 [releasing](releasing.md) for registry permissions and release procedures.
 
 See also the [deployment release gate](deployment.md#mandatory-upload-policy-production-release-gate) and [verification status](verification.md).

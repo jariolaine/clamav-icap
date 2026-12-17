@@ -7,9 +7,58 @@ permissions:
 concurrency:
   group: ghcr-publish
   cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
 jobs:
-  apex-tests:
+  preflight:
     if: github.event.release.prerelease == false
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify stable tag, default branch ancestry and successful main CI
+        id: meta
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ "$GITHUB_EVENT_NAME" == release ]] || {
+            echo 'Publication requires a GitHub Release event' >&2
+            exit 1
+          }
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo 'Expected a stable vX.Y.Z release tag' >&2
+            exit 1
+          }
+          [[ "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" ]] || {
+            echo 'Release tag and event ref do not match' >&2
+            exit 1
+          }
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]] || {
+            echo 'Checked-out commit does not match the release event SHA' >&2
+            exit 1
+          }
+          git merge-base --is-ancestor "$GITHUB_SHA" "refs/remotes/origin/$DEFAULT_BRANCH" || {
+            printf 'Release commit %s is not on default branch %s (or ancestry could not be verified)\n' \
+              "$GITHUB_SHA" "$DEFAULT_BRANCH" >&2
+            exit 1
+          }
+          python3 -B scripts/check_release.py main-ci --repository "$GITHUB_REPOSITORY" \
+            --commit "$GITHUB_SHA" --default-branch "$DEFAULT_BRANCH"
+          printf 'version=%s\nimage=ghcr.io/%s\n' "${RELEASE_TAG#v}" "${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+  apex-tests:
+    needs: preflight
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -23,12 +72,12 @@ jobs:
       - name: APEX regression and distribution tests
         run: node --test apex/plugin/tests/*.test.cjs apex/test-app/tests/diagnostics.test.js
   build-amd64:
-    needs: apex-tests
-    if: github.event.release.prerelease == false
+    needs: [preflight, apex-tests]
     uses: ./.github/workflows/release-build.yml
     with:
       runner: ubuntu-26.04
       architecture: amd64
+      version: ${{ needs.preflight.outputs.version }}
     permissions:
       contents: read
       packages: write
@@ -36,12 +85,12 @@ jobs:
       attestations: write
       artifact-metadata: write
   build-arm64:
-    needs: apex-tests
-    if: github.event.release.prerelease == false
+    needs: [preflight, apex-tests]
     uses: ./.github/workflows/release-build.yml
     with:
       runner: ubuntu-26.04-arm
       architecture: arm64
+      version: ${{ needs.preflight.outputs.version }}
     permissions:
       contents: read
       packages: write
@@ -49,7 +98,7 @@ jobs:
       attestations: write
       artifact-metadata: write
   publish:
-    needs: [build-amd64, build-arm64]
+    needs: [preflight, build-amd64, build-arm64]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -59,6 +108,9 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Log in to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -67,6 +119,8 @@ jobs:
         id: index
         shell: bash
         env:
+          IMAGE: ${{ needs.preflight.outputs.image }}
+          VERSION: ${{ needs.preflight.outputs.version }}
           AMD64_DIGEST: ${{ needs.build-amd64.outputs.digest }}
           ARM64_DIGEST: ${{ needs.build-arm64.outputs.digest }}
         run: |
@@ -75,8 +129,9 @@ jobs:
           [[ "$AMD64_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           [[ "$ARM64_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           [[ "$AMD64_DIGEST" != "$ARM64_DIGEST" ]]
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          version="${GITHUB_REF_NAME#v}"
+          image="$IMAGE"
+          version="$VERSION"
+          [[ "$GITHUB_REF" == "refs/tags/v$version" ]]
           candidate="$image:candidate-index-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker buildx imagetools create --tag "$candidate" \
             "$image@$AMD64_DIGEST" "$image@$ARM64_DIGEST"
@@ -103,20 +158,18 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # Every release tag points to the same verified multi-platform index.
-          tags=("$VERSION" "sha-$GITHUB_SHA")
+          # Fixed aliases must not replace a different registry digest.
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+          args=()
           if [[ "$latest" == "$GITHUB_REF_NAME" ]]; then
-            tags+=("${VERSION%.*}" "${VERSION%%.*}" latest)
+            args+=(--latest)
           fi
-          for tag in "${tags[@]}"; do
-            docker buildx imagetools create \
-              --tag "$IMAGE:$tag" "$IMAGE@$DIGEST"
-            actual=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest}}' | jq -r '.digest')
-            [[ "$actual" == "$DIGEST" ]]
-          done
-          printf "## Published container image\n\n\`%s@%s\`\n\nTags: %s\n" \
-            "$IMAGE" "$DIGEST" "${tags[*]}" >> "$GITHUB_STEP_SUMMARY"
+          python3 -B scripts/promote_release.py --image "$IMAGE" --version "$VERSION" \
+            --commit "$GITHUB_SHA" --digest "$DIGEST" "${args[@]}" | tee "$RUNNER_TEMP/promotion.txt"
+          {
+            printf "## Published container image\n\n\`%s@%s\`\n\n" "$IMAGE" "$DIGEST"
+            cat "$RUNNER_TEMP/promotion.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io
