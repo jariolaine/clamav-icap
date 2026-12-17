@@ -35,25 +35,31 @@ for **Oracle REST Data Services (ORDS)** file upload scanning.
 
 ## Quick Start
 
-1. Download a source archive from [GitHub Releases](https://github.com/jariolaine/clamav-icap/releases)
-  and extract it, or clone the repository:
+1. Download the source archive for the intended successful stable release from
+   [GitHub Releases](https://github.com/jariolaine/clamav-icap/releases) and
+   extract it, or clone the repository and check out that release tag:
 
    ```bash
    git clone https://github.com/jariolaine/clamav-icap.git
    cd clamav-icap
+   # Check out the selected release tag (replace vX.Y.Z first).
+   git switch --detach vX.Y.Z
    ```
 
-2. Optionally copy the example configuration and edit `.env`:
+2. Copy the example configuration and edit `.env` (do not overwrite an existing
+   deployment configuration). For a real deployment, replace the default
+   rolling image reference with the verified index digest for the matching
+   release, using the [release verification guide](docs/releasing.md#image-tags-and-verification):
 
    ```bash
-   cp env.example .env
+   test -e .env || cp env.example .env
    ```
 
 3. Download the prebuilt image from GitHub Container Registry and start the container:
 
    ```bash
-   docker compose pull
-   docker compose up -d
+   docker compose pull clamav-icap
+   docker compose up -d --no-build --pull never clamav-icap
    ```
 
    Public images require no registry login. The first startup downloads virus definitions.
@@ -66,6 +72,8 @@ for **Oracle REST Data Services (ORDS)** file upload scanning.
    ```
 
    Wait until the container changes from `starting` to `healthy`.
+   No host port is published by default. Keep uploads blocked or inaccessible
+   until the real ORDS/APEX acceptance tests pass.
 
 5. Watch scan logs in real time:
 
@@ -78,21 +86,19 @@ for **Oracle REST Data Services (ORDS)** file upload scanning.
 Copy `env.example` to `.env` to override the defaults. Recreate the container
 with `docker compose up -d` after changing environment settings.
 
-| Variable | Default | Description |
-|---|---|---|
-| `CLAMAV_ICAP_IMAGE` | `ghcr.io/jariolaine/clamav-icap:latest` | Published container image; use a release tag or digest to pin it. |
-| `CLAMAV_ICAP_FRESHCLAM_CHECKS` | `24` | Virus definition update checks per day. |
-| `CLAMAV_ICAP_MAX_FILE_SIZE` | `100M` | Maximum individual file scan size. |
-| `CLAMAV_ICAP_MAX_SCAN_SIZE` | `200M` | Maximum total expanded data scanned per object. |
-| `CLAMAV_ICAP_DEBUG` | `false` | Show routine health access records, managed process PIDs and successful probe diagnostics. |
-| `CLAMAV_ICAP_LOG_CLEAN` | `false` | Also log clean scans in ClamAV. |
-| `CLAMAV_ICAP_MEMORY_LIMIT` | `6g` | Container memory limit. |
-| `CLAMAV_ICAP_CPU_LIMIT` | `2.0` | Container CPU limit. |
+The principal operator settings are:
 
-See the [configuration reference](docs/configuration.md) for all settings,
-including health-check intervals, signature age and scan timeouts. All settings
-use the `CLAMAV_ICAP_` prefix; runtime variable names are identical in `.env`
-and inside the container.
+- `CLAMAV_ICAP_IMAGE`: published image reference (default rolling `latest`;
+  pin the verified release digest for a controlled deployment).
+- `CLAMAV_ICAP_MAX_FILE_SIZE` and `CLAMAV_ICAP_MAX_SCAN_SIZE`: file and expanded
+  data limits (100 MiB and 200 MiB by default); enforce a hard per-file limit at
+  the caller as well.
+- `CLAMAV_ICAP_MEMORY_LIMIT` and `CLAMAV_ICAP_CPU_LIMIT`: container resources
+  (6 GiB and 2 CPUs by default).
+- `CLAMAV_ICAP_DEBUG`: temporary extra diagnostics, disabled by default.
+
+See the definitive [configuration reference](docs/configuration.md) for all
+settings, valid ranges, precedence and examples.
 
 ### Ports
 
@@ -216,29 +222,20 @@ Do not disable health checks or ignore unexpected detections.
 
 ## Updating
 
-Review the [release notes](https://github.com/jariolaine/clamav-icap/releases),
-back up your configuration, block uploads during maintenance, and update the
-Compose files to the desired release. **Host-based ORDS deployments must opt in
-to host publishing** before recreating a container with the new configuration.
-Use the same Compose files for subsequent operations, then pull the updated image:
+Use the [digest-pinned upgrade and rollback procedure](docs/deployment.md#upgrading-and-rolling-back).
+Back up configuration, use the same Compose project and file selection, block
+or quarantine uploads during the change, and verify health and application
+acceptance before reopening uploads. Never use `docker compose down -v` for
+a routine update: it deletes the signature volume.
 
-```bash
-docker compose pull
-docker compose up -d --force-recreate
-```
-
-For a pinned image, change `CLAMAV_ICAP_IMAGE` in `.env` to the desired release
-tag or verified digest before pulling. See [building from source](docs/deployment.md#building-from-source)
-if you prefer to build locally.
-
-Verify health and actual ORDS upload acceptance/rejection before reopening
-uploads. `docker compose down` preserves the virus definition volume;
-`docker compose down -v` deletes it. Avoid `-v` during routine maintenance.
+See [maintenance and security reviews](docs/maintenance.md) for ongoing
+dependency, vulnerability, registry and operational reviews.
 
 ## Documentation
 
 ### Deployment and operations
 
+- [Architecture and trust boundaries](docs/architecture.md)
 - [Deployment and security requirements](docs/deployment.md)
 - [Configuration reference](docs/configuration.md)
 - [Health checks and troubleshooting](docs/health-checks.md)
@@ -255,7 +252,9 @@ uploads. `docker compose down` preserves the virus definition volume;
 - [Testing and release validation](docs/testing.md)
 - [Verification status](docs/verification.md)
 - [Releasing the project](docs/releasing.md)
+- [Maintenance and security reviews](docs/maintenance.md)
 
 ### Project information
 
+- [Contributing](CONTRIBUTING.md)
 - [Release notes](https://github.com/jariolaine/clamav-icap/releases) · [Security policy](SECURITY.md) · [MIT License](LICENSE)

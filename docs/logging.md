@@ -119,3 +119,19 @@ persistent. Log output and rotation are not a durable audit trail; export to
 an external logging system with appropriate access controls and retention if
 required. Do not treat log delivery as a security verdict. Review disk and
 memory limits under real workloads.
+
+## Protecting diagnostic data
+
+Treat scanner logs, Docker health output, ORDS/APEX diagnostics and any saved
+Compose inspection output as potentially sensitive. They may include client
+addresses, filenames, URLs, request or session identifiers, package details
+and application-specific context. Restrict access and retention in the
+operator's logging system. Debug logging is for temporary troubleshooting;
+disable it again after collecting the necessary evidence.
+
+For public bug reports or private vulnerability reports, use synthetic
+fixtures and redact file content, personal/customer data, credentials,
+tokens, private network details and session identifiers. Retain the relevant
+timestamp, component label, verdict, image digest and architecture where
+safe. Never attach a real malicious upload or raw dump to a public issue.
+Follow the [security policy](../SECURITY.md) for private reporting.
