@@ -4,6 +4,7 @@ LABEL org.opencontainers.image.title="ClamAV ICAP for Oracle ORDS" \
       org.opencontainers.image.source="https://github.com/jariolaine/clamav-icap"
 
 # Prevent package post-install scripts from starting services during the build.
+# Remove Ubuntu's unused Pebble service manager to reduce the attack surface.
 RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d \
     && chmod +x /usr/sbin/policy-rc.d \
     && apt-get update \
@@ -11,6 +12,7 @@ RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d \
        ca-certificates clamav clamav-daemon clamav-freshclam clamdscan \
        c-icap libc-icap-mod-virus-scan libclamunrar python3 logrotate util-linux \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs --no-install-recommends \
+    && rm -f /usr/bin/pebble \
     && rm -rf /var/lib/apt/lists/* \
     && usermod -aG clamav c-icap \
     && mkdir -p /opt/clamav-icap/config /var/lib/clamav \
