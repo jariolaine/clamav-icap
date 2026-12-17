@@ -36,6 +36,8 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
       - name: Security tooling unit tests
         run: python3 -B -m unittest discover -s tests -p test_security.py -v
+      - name: Repository and OCI metadata tests
+        run: python3 -B -m unittest discover -s tests -p test_repository.py -v
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -51,6 +53,8 @@ jobs:
         run: shellcheck -x scripts/*.sh tests/*.sh
       - name: Compose configuration
         run: python3 tests/test_compose.py
+      - name: Validate runtime-only Docker build context
+        run: python3 -B tests/check_build_context.py
       - name: Unit check summary
         if: always()
         run: |
@@ -78,8 +82,14 @@ jobs:
         env:
           ARCH: ${{ matrix.architecture }}
         run: |
-          docker compose -f docker-compose.yml -f docker-compose.build.yml build --pull
+          source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          docker buildx build --platform "linux/$ARCH" --pull \
+            --output type=docker,oci-mediatypes=true --provenance=false --sbom=false \
+            --build-arg "IMAGE_SOURCE=$source" --build-arg "IMAGE_REVISION=$GITHUB_SHA" \
+            --tag clamav-icap:local .
           [[ $(docker image inspect clamav-icap:local --format '{{.Os}}/{{.Architecture}}') == "linux/$ARCH" ]]
+          docker image inspect clamav-icap:local --format '{{json .Config.Labels}}' | \
+            python3 -B scripts/image_metadata.py verify-labels --source "$source" --version dev --revision "$GITHUB_SHA"
 
   integration:
     needs: unit
@@ -118,6 +128,8 @@ jobs:
         run: |
           docker compose build --pull
           [[ $(docker image inspect clamav-icap:local --format '{{.Os}}/{{.Architecture}}') == "linux/$ARCH" ]]
+          docker image inspect clamav-icap:local --format '{{json .Config.Labels}}' | \
+            python3 -B scripts/image_metadata.py verify-labels --version dev --revision unknown
       - name: Start disposable deployment
         run: docker compose up -d --no-build --pull never --wait --wait-timeout 1500
       - name: ICAP integration tests

@@ -9,6 +9,8 @@ model suite also requires Docker Compose v2.
 python3 -m unittest discover -s tests -p test_unit.py -v
 python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
 python3 -B -m unittest discover -s tests -p test_security.py -v
+python3 -B -m unittest discover -s tests -p test_repository.py -v
+python3 -B tests/check_build_context.py  # requires Docker Buildx
 python3 tests/test_compose.py
 for script in scripts/*.sh tests/*.sh; do
   bash -n "$script"
@@ -76,6 +78,33 @@ reload under load, resource exhaustion, graceful shutdown, and the actual
 ORDS/APEX upload outcome for every case. These require real binaries/fixtures
 and are not claimed as executed.
 
+## Repository structure and OCI metadata
+
+The root Dockerfile uses explicit file copies and a deny-by-default
+`.dockerignore`. The `config/` directory contains the runtime configuration;
+`scripts/` contains both runtime programs and host-only CI/release helpers.
+The Docker build context permits only the explicitly listed scanner inputs and
+the Dockerfile. Tests, APEX exports, docs, local environment files, private
+keys and generated reports must stay outside the runtime image. When adding a
+runtime file, update the Dockerfile, allowlist and repository tests together.
+APEX source and intentional distribution exports remain in Git.
+
+The repository unit tests validate those rules, the image metadata contract and
+the exact Linux AMD64/ARM64 OCI index descriptors. The separate Docker context
+test builds a synthetic `FROM scratch` fixture and inspects its exported
+filesystem. It uses no real secrets or external base image. A normal local
+build uses `version=dev` and `revision=unknown`; the native branch/PR build
+supplies the actual checked-out commit. To check a local source build:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml build --pull
+docker image inspect clamav-icap:local --format '{{json .Config.Labels}}' | \
+  python3 -B scripts/image_metadata.py verify-labels --version dev --revision unknown
+```
+
+The stable release builds use the validated release version and full commit
+SHA, as described in [releasing](releasing.md).
+
 ## Oracle APEX tests
 
 From the repository root, run the dependency-free JavaScript regression and
@@ -109,16 +138,19 @@ Review those updates rather than automatically merging them. Check the
 ARG-based Ubuntu image default manually if Dependabot cannot resolve it.
 
 CI runs Python unit, APEX regression and distribution consistency, Bash,
-ShellCheck, Compose, release-policy, security-tooling and actionlint checks on branch pushes,
+ShellCheck, Compose, repository and OCI metadata, Docker context, release-policy,
+security-tooling and actionlint checks on branch pushes,
 pull requests and manual dispatch. Tag pushes do not trigger this workflow. The APEX suite runs once in the unit/static job using Node.js 24 LTS.
 The actionlint 1.7.12 archive is verified against its published SHA-256 checksum
 before execution. Its temporary runner-label
 exceptions are limited to the two Ubuntu 26.04 runner labels; update the
 version and checksum together.
-CI validates all Compose file combinations and uses the source-build override,
-not the published image. Native integration jobs select the publishing override
-explicitly for host-side tests. After unit checks succeed, pull requests and non-main
-pushes build both native Docker images without starting them. Default-branch
+CI validates all Compose file combinations. Native integration jobs use the
+source-build override, not the published image, and select the publishing
+override explicitly for host-side tests. After unit checks succeed, pull
+requests and non-main pushes use the same explicit OCI Buildx exporter as the
+release builds on both native architectures, checking the label values and
+architecture without starting the scanner or pushing to a registry. Default-branch
 pushes and manual dispatch instead build and run the full integration/operations
 suite on both architectures. The stable aggregate `CI required` runs for every
 CI event and requires the unit job and the intended tier to succeed, with only
