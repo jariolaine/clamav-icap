@@ -66,9 +66,11 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p test_unit.py -v
           python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
-          bash -n scripts/entrypoint.sh
-          bash -n tests/test_operations.sh
-          shellcheck scripts/entrypoint.sh tests/test_operations.sh
+          python3 -B -m unittest discover -s tests -p test_security.py -v
+          for script in scripts/*.sh tests/*.sh; do
+            bash -n "$script"
+          done
+          shellcheck -x scripts/*.sh tests/*.sh
           python3 tests/test_compose.py
       - name: Build release candidate
         id: build
@@ -105,44 +107,41 @@ jobs:
       - name: Remove disposable deployment
         if: always()
         run: docker compose down -v
-      - name: Generate CycloneDX SBOM
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: ${{ env.CLAMAV_ICAP_IMAGE }}
-          format: cyclonedx
-          output: release-reports/sbom.cdx.json
-          exit-code: '0'
-          cache: 'false'
-      - name: Report all known vulnerabilities
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: ${{ env.CLAMAV_ICAP_IMAGE }}
-          scanners: vuln
-          format: json
-          output: release-reports/vulnerabilities.json
-          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
-          ignore-unfixed: 'false'
-          exit-code: '0'
-          skip-setup-trivy: 'true'
-          cache: 'false'
-      - name: Block fixable high and critical vulnerabilities
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: ${{ env.CLAMAV_ICAP_IMAGE }}
-          scanners: vuln
-          format: table
-          severity: HIGH,CRITICAL
-          ignore-unfixed: 'true'
-          exit-code: '1'
-          skip-setup-trivy: 'true'
-          cache: 'false'
+      - name: Install checksum-verified Trivy
+        run: bash scripts/install-trivy.sh "$RUNNER_TEMP/trivy-bin"
+
+      - name: Scan and enforce policy on exact tested candidate
+        id: scan
+        env:
+          TESTED_ID: ${{ steps.build.outputs.image_id }}
+        run: |
+          [[ "$(docker image inspect "$CLAMAV_ICAP_IMAGE" --format '{{.Id}}')" == "$TESTED_ID" ]]
+          bash scripts/scan-container.sh "$RUNNER_TEMP/trivy-bin/trivy" \
+            "$CLAMAV_ICAP_IMAGE" release-reports
+          [[ "$(cat release-reports/image-id.txt)" == "$TESTED_ID" ]]
+
+      - name: Summarize release candidate scan
+        if: always()
+        env:
+          ARCH: ${{ inputs.architecture }}
+          SCAN_RESULT: ${{ steps.scan.outcome }}
+        run: |
+          {
+            printf '## Release candidate scan: %s\n\nPlatform: linux/%s\n\nImage: %s\n\n' \
+              "$SCAN_RESULT" "$ARCH" "$CLAMAV_ICAP_IMAGE"
+            if [[ -s release-reports/image-id.txt ]]; then
+              printf 'Local image ID: %s\n\n' "$(cat release-reports/image-id.txt)"
+            fi
+            echo 'Policy: block fixable HIGH/CRITICAL; see release reports for all findings.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload release reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-reports-${{ inputs.architecture }}
           path: release-reports/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
       - name: Log in to GHCR
         env:

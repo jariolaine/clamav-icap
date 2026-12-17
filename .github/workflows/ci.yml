@@ -34,6 +34,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p test_unit.py -v
       - name: Release policy unit tests
         run: python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
+      - name: Security tooling unit tests
+        run: python3 -B -m unittest discover -s tests -p test_security.py -v
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -41,9 +43,12 @@ jobs:
       - name: APEX regression and distribution tests
         run: node --test apex/plugin/tests/*.test.cjs apex/test-app/tests/diagnostics.test.js
       - name: Shell syntax
-        run: bash -n scripts/entrypoint.sh && bash -n tests/test_operations.sh
+        run: |
+          for script in scripts/*.sh tests/*.sh; do
+            bash -n "$script"
+          done
       - name: ShellCheck
-        run: shellcheck scripts/entrypoint.sh tests/test_operations.sh
+        run: shellcheck -x scripts/*.sh tests/*.sh
       - name: Compose configuration
         run: python3 tests/test_compose.py
       - name: Unit check summary

@@ -1,86 +1,200 @@
 name: Container vulnerability report
+
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'docker-compose*.yml'
+      - 'config/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/**'
   workflow_dispatch:
   schedule:
     - cron: '15 4 * * 1'
+
 permissions:
   contents: read
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: security-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   scan:
+    name: Refreshed base image scan (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - architecture: amd64
+          - platform: linux/amd64
+            architecture: amd64
             runner: ubuntu-26.04
-          - architecture: arm64
+          - platform: linux/arm64
+            architecture: arm64
             runner: ubuntu-26.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 35
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      IMAGE: clamav-icap:security
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build image with refreshed base
+
+      - name: Build refreshed native image
+        run: |
+          docker buildx build --platform "$PLATFORM" --pull --load \
+            --file Dockerfile --tag "$IMAGE" .
+          [[ "$(docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}}')" == "$PLATFORM" ]]
+
+      - name: Install checksum-verified Trivy
+        run: bash scripts/install-trivy.sh "$RUNNER_TEMP/trivy-bin"
+
+      - name: Generate SBOM, report vulnerabilities and enforce policy
+        id: scan
+        run: |
+          bash scripts/scan-container.sh "$RUNNER_TEMP/trivy-bin/trivy" "$IMAGE" security-reports
+
+      - name: Upload refreshed-image reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: refreshed-image-reports-${{ matrix.architecture }}
+          path: security-reports/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Summarize refreshed-image scan
+        if: always()
         env:
-          ARCH: ${{ matrix.architecture }}
+          SCAN_RESULT: ${{ steps.scan.outcome }}
         run: |
-          docker build --pull -t clamav-icap:security .
-          [[ $(docker image inspect clamav-icap:security --format '{{.Os}}/{{.Architecture}}') == "linux/$ARCH" ]]
-      - name: Generate CycloneDX SBOM
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+          {
+            printf '## Refreshed image scan: %s\n\nPlatform: %s\n\nImage: %s\n\n' "$SCAN_RESULT" "$PLATFORM" "$IMAGE"
+            if [[ -s security-reports/image-id.txt ]]; then
+              printf 'Local image ID: %s\n\n' "$(cat security-reports/image-id.txt)"
+            fi
+            echo 'Policy: block fixable HIGH/CRITICAL; review all findings in the report artifact.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ClamAV already has public releases. Missing latest or registry errors fail
+  # closed; do not silently treat an unavailable published image as clean.
+  resolve-published:
+    name: Resolve current public latest image by digest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      image: ${{ steps.index.outputs.image }}
+      digest: ${{ steps.index.outputs.digest }}
+      amd64_digest: ${{ steps.index.outputs.amd64_digest }}
+      arm64_digest: ${{ steps.index.outputs.arm64_digest }}
+    steps:
+      - name: Resolve latest once and validate both Linux platform descriptors
+        id: index
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          digest=$(docker buildx imagetools inspect "$image:latest" --format '{{json .Manifest}}' | jq -er '.digest')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          raw="$RUNNER_TEMP/published-index.json"
+          docker buildx imagetools inspect --raw "$image@$digest" > "$raw"
+          jq -e '.schemaVersion == 2 and (.manifests | type == "array")' "$raw" >/dev/null
+          platform_digest() {
+            jq -er --arg arch "$1" \
+              "[.manifests[] | select(.platform.os == \"linux\" and .platform.architecture == \$arch) | .digest]
+               | if length == 1 then .[0] else error(\"Expected one matching Linux platform\") end" "$raw"
+          }
+          amd64=$(platform_digest amd64)
+          arm64=$(platform_digest arm64)
+          [[ "$amd64" =~ ^sha256:[a-f0-9]{64}$ && "$arm64" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$amd64" != "$arm64" ]]
+          printf 'image=%s\ndigest=%s\namd64_digest=%s\narm64_digest=%s\n' \
+            "$image" "$digest" "$amd64" "$arm64" >> "$GITHUB_OUTPUT"
+          printf '## Published index\n\n%s@%s\n\nAMD64: %s\n\nARM64: %s\n' \
+            "$image" "$digest" "$amd64" "$arm64" >> "$GITHUB_STEP_SUMMARY"
+
+  scan-published:
+    name: Published image scan (${{ matrix.platform }})
+    needs: resolve-published
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            architecture: amd64
+            runner: ubuntu-26.04
+          - platform: linux/arm64
+            architecture: arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      IMAGE: ${{ needs.resolve-published.outputs.image }}
+      INDEX_DIGEST: ${{ needs.resolve-published.outputs.digest }}
+      AMD64_DIGEST: ${{ needs.resolve-published.outputs.amd64_digest }}
+      ARM64_DIGEST: ${{ needs.resolve-published.outputs.arm64_digest }}
+      PLATFORM: ${{ matrix.platform }}
+      ARCH: ${{ matrix.architecture }}
+      LOCAL_IMAGE: clamav-icap:published
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          image-ref: clamav-icap:security
-          format: cyclonedx
-          output: sbom.cdx.json
-          exit-code: '0'
-          cache: 'false'
-      - name: Report all known vulnerabilities, including unfixed
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: clamav-icap:security
-          scanners: vuln
-          format: json
-          output: vulnerabilities.json
-          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
-          ignore-unfixed: 'false'
-          exit-code: '0'
-          skip-setup-trivy: 'true'
-          cache: 'false'
-      - name: Block fixable high and critical vulnerabilities
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: clamav-icap:security
-          scanners: vuln
-          format: table
-          severity: HIGH,CRITICAL
-          exit-code: '1'
-          ignore-unfixed: 'true'
-          skip-setup-trivy: 'true'
-          cache: 'false'
-      - name: Upload CycloneDX SBOM
+          persist-credentials: false
+
+      - name: Pull selected platform by immutable digest
+        run: |
+          case "$ARCH" in
+            amd64) digest="$AMD64_DIGEST" ;;
+            arm64) digest="$ARM64_DIGEST" ;;
+            *) echo 'Unsupported architecture' >&2; exit 1 ;;
+          esac
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ && "$INDEX_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          mkdir -p published-reports
+          printf 'index=%s@%s\nplatform=%s@%s\n' \
+            "$IMAGE" "$INDEX_DIGEST" "$IMAGE" "$digest" > published-reports/registry-digests.txt
+          docker pull --platform "$PLATFORM" "$IMAGE@$digest"
+          [[ "$(docker image inspect "$IMAGE@$digest" --format '{{.Os}}/{{.Architecture}}')" == "$PLATFORM" ]]
+          docker tag "$IMAGE@$digest" "$LOCAL_IMAGE"
+
+      - name: Install checksum-verified Trivy
+        run: bash scripts/install-trivy.sh "$RUNNER_TEMP/trivy-bin"
+
+      - name: Generate SBOM, report vulnerabilities and enforce policy
+        id: scan
+        run: |
+          bash scripts/scan-container.sh "$RUNNER_TEMP/trivy-bin/trivy" "$LOCAL_IMAGE" published-reports
+
+      - name: Upload published-image reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: container-sbom-${{ matrix.architecture }}
-          path: sbom.cdx.json
-          if-no-files-found: error
+          name: published-image-reports-${{ matrix.architecture }}
+          path: published-reports/
+          if-no-files-found: warn
           retention-days: 30
-      - name: Upload vulnerability report
+
+      - name: Summarize published-image scan
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: container-vulnerabilities-${{ matrix.architecture }}
-          path: vulnerabilities.json
-          if-no-files-found: error
-          retention-days: 30
-      - name: Security summary
-        if: always()
+        env:
+          SCAN_RESULT: ${{ steps.scan.outcome }}
         run: |
-          printf '## Container security checks: %s\n' '${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
-          printf 'See the SBOM and vulnerability report artifacts. The blocking policy is fixable HIGH/CRITICAL vulnerabilities.\n' >> "$GITHUB_STEP_SUMMARY"
+          {
+            printf '## Published image scan: %s\n\nPlatform: %s\n\n' "$SCAN_RESULT" "$PLATFORM"
+            if [[ -s published-reports/registry-digests.txt ]]; then
+              cat published-reports/registry-digests.txt
+              printf '\n'
+            fi
+            if [[ -s published-reports/image-id.txt ]]; then
+              printf 'Local image ID: %s\n\n' "$(cat published-reports/image-id.txt)"
+            fi
+            echo 'Policy: block fixable HIGH/CRITICAL; findings refer to the currently published digest, not a rebuild.'
+          } >> "$GITHUB_STEP_SUMMARY"
