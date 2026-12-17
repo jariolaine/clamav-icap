@@ -16,13 +16,25 @@ the project source and can also be attached as release assets.
 - Keep repository default workflow permissions read-only. The architecture-specific release jobs and final publishing job
   request `packages: write`, `id-token: write`, `attestations: write` and
   `artifact-metadata: write` in addition to `contents: read`.
+- Require the GitHub Actions check `CI required` in the default-branch ruleset.
+  During migration, keep the old `build` requirement until the new check is
+  available and working, then replace it with `CI required`. The legacy job
+  delegates to the new gate.
+- The release preflight additionally requests `actions: read` to verify the
+  exact default-branch CI run and its required job.
+- Restrict creation of stable release tags to trusted maintainers and prevent
+  tag movement/deletion. Enable immutable GitHub Releases where available,
+  attaching intended assets to the draft before publishing.
 - No PAT or custom secret is needed: the workflow authenticates with the
   automatic `GITHUB_TOKEN`.
 - Use a public repository for GitHub artifact attestations on non-Enterprise
   plans. Verify any organization restrictions on publishing and attestations.
-- After the first successful publication, open the package settings and change
-  visibility to Public. New GHCR packages are private by default. Check that the
-  package is linked to this repository and grants its Actions workflows access.
+- The existing GHCR package must be public and linked to this repository with
+  Actions publishing access. Promotion uses anonymous registry reads to
+  distinguish absent references (HTTP 404) from other registry errors. A
+  private or unreadable package fails closed, rather than permitting tag
+  replacement. For a new public package, make it public after the initial
+  candidate push and before promoting release aliases.
 
 ## Release procedure
 
@@ -30,34 +42,68 @@ the project source and can also be attached as release assets.
    the release revision, including unfixed vulnerabilities. Verify the real
    ORDS/APEX upload policy separately. See [deployment](deployment.md).
    Complete the [APEX component release checks](#apex-components) before publishing.
-2. Create and publish a GitHub Release with a stable tag of the form `vX.Y.Z`
-   targeting the tested commit. Use GitHub Releases for release notes and attach
-   the plug-in SQL from that revision as described below. Mark the newest stable
-   release as Latest.
-3. Monitor the APEX validation job, then both native build jobs
+2. Explicitly tag the validated remote default-branch commit, not a feature
+   branch or the pre-squash commit. The following example assumes a clean
+   checkout and uses a placeholder version; replace it with a new SemVer
+   version that has not been used before.
+
+   ```bash
+   git fetch origin --tags
+   MAIN_SHA=$(git rev-parse origin/main)
+   git log -1 --oneline "$MAIN_SHA"
+   # Stop until full CI (CI required) and security checks pass for MAIN_SHA.
+   RELEASE_TAG=vX.Y.Z
+   git ls-remote --tags origin "refs/tags/$RELEASE_TAG"
+   # Stop if the tag already exists; also check for an existing GitHub Release.
+   git tag -a "$RELEASE_TAG" "$MAIN_SHA" -m "Release $RELEASE_TAG"
+   git merge-base --is-ancestor "$RELEASE_TAG^{commit}" origin/main
+   git push origin "refs/tags/$RELEASE_TAG"
+   ```
+
+   Create a draft GitHub Release for that existing tag, prepare release notes,
+   attach the plug-in SQL and any other intended assets from that revision, and
+   publish it. Mark the newest stable release as Latest.
+3. Monitor the release preflight (stable tag, exact commit, default-branch
+   ancestry and successful full CI on that commit), then the APEX validation
+   job and both native build jobs
    (`ubuntu-26.04` and `ubuntu-26.04-arm`). Each builds once with Buildx, verifies the architecture, tests the local
    candidate, removes the disposable deployment, generates a CycloneDX SBOM
    and complete vulnerability report, and blocks fixable high/critical issues.
-4. Each successful job pushes its own candidate and attests the platform digest
+   The preflight requires the latest applicable push or manual CI run on the
+   default branch, including its successful `CI required` job. A successful
+   PR build is insufficient. If a partial workflow rerun does not include that
+   required job in its current attempt, rerun all CI jobs and wait for success.
+4. Each successful job checks its tested local image ID, pushes that exact
+   candidate, verifies the registry platform manifest against the ID (both
+   classic and containerd image stores are supported), and attests the digest
    (provenance and SBOM). The publish job requires both successful jobs, creates
    a candidate index from their exact digests, verifies the two Linux platform
    descriptors, attests the index, then promotes that digest without rebuilding.
    Each release tag is checked against the index digest. If either platform
    fails its gate, no release tags are promoted.
 5. Review `release-reports-amd64` and `release-reports-arm64` (30-day retention)
-   and the job summary. After making the package public, verify anonymous pulls,
-   the index and both platform digests and attestations.
+   and the job summary. Verify anonymous pulls, the index and both platform
+   digests and attestations.
 
 A GitHub Release can be visible before the image is ready; monitor the job and
 only announce image availability after publication succeeds. The exact version
-and commit tags are updated by successful reruns; they are not immutable. Avoid
-rebuilding an already published version; issue a new release instead. For
-reproducible deployments, use the digest. The rolling tags are updated only if
+and commit tags are fixed by project policy: `X.Y.Z`, `vX.Y.Z` and
+`sha-<full commit SHA>`. All fixed tags are checked before named promotion.
+Existing references with the same digest are idempotent; if any fixed tag
+points to a different digest, promotion fails. Registry authentication,
+rate-limit and server failures are not treated as missing tags. Never move or
+reuse an already published release tag or rebuild to replace a published
+digest. Use a fresh release version and a distinct reviewed commit instead.
+For reproducible deployments, use the digest. The rolling tags are updated only if
 GitHub identifies the release as Latest; publish stable releases in increasing
 version order. Publication is serialized, but GitHub concurrency may replace a
 pending run; check all releases before announcing them. Registry tag updates
-are not atomic across all tags. Failed promotion can leave partial tags, and
-candidate tags may remain after failures or success. Retain the published
+are not atomic across all tags. Do not grant unrelated workflows or maintainers
+unnecessary package write access. Failed promotion can leave partial tags;
+inspect existing digests and attestations before recovery. Resume only by a
+reviewed procedure using the same verified index digest, never by rebuilding
+and overwriting fixed references. Candidate tags may remain after failures or
+success. Retain the published
 index, its child manifests and their attestations; remove obsolete candidate
 references only with care, because deleting a package version may also delete
 release tags sharing that digest or child manifests needed by a release.
@@ -99,7 +145,7 @@ successful JavaScript test run does not establish live deployment readiness.
 
 ## Image tags and verification
 
-A stable release publishes `X.Y.Z` and `sha-<full commit SHA>`. If it is the
+A stable release publishes fixed `X.Y.Z`, `vX.Y.Z` and `sha-<full commit SHA>`. If it is the
 Latest release on GitHub, it also updates `X.Y`, `X` and `latest`. Each tag
 points to the same multi-platform index, so no architecture suffix is needed.
 

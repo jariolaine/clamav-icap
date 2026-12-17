@@ -78,7 +78,12 @@ page 2 (
         }
         appearance {
             template: @/standard
-            templateOptions: #DEFAULT#
+            templateOptions: [
+                #DEFAULT#
+                t-Region--scrollBody
+                t-Form--stretchInputs
+                t-Form--labelsAbove
+            ]
         }
     )
 
@@ -86,7 +91,7 @@ page 2 (
         type: fileUpload
         label {
             label: File
-            alignment: above
+            alignment: left
         }
         display {
             displayAs: blockDropzone
@@ -99,6 +104,11 @@ page 2 (
             sequence: 10
             region: @upload
             slot: regionBody
+            alignment: left
+        }
+        appearance {
+            template: @/hidden
+            templateOptions: #DEFAULT#
         }
         validation {
             valueRequired: true

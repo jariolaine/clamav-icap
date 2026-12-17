@@ -8,12 +8,18 @@ on:
       architecture:
         type: string
         required: true
+      version:
+        type: string
+        required: true
     outputs:
       digest:
         description: Registry digest of the tested and attested platform image
         value: ${{ jobs.build.outputs.digest }}
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 jobs:
   build:
     runs-on: ${{ inputs.runner }}
@@ -27,7 +33,13 @@ jobs:
       attestations: write
       artifact-metadata: write
     env:
+      COMPOSE_PATH_SEPARATOR: ':'
+      COMPOSE_PROJECT_NAME: clamav-icap-release-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.architecture }}
       COMPOSE_FILE: docker-compose.yml:docker-compose.publish.yml
+      CLAMAV_ICAP_BIND_ADDRESS: 127.0.0.1
+      CLAMAV_ICAP_BIND_PORT: '1344'
+      ICAP_HOST: 127.0.0.1
+      ICAP_PORT: '1344'
       CLAMAV_ICAP_IMAGE: clamav-icap:release-candidate
       CLAMAV_ICAP_MAX_FILE_SIZE: 1M
       CLAMAV_ICAP_MAX_SCAN_SIZE: 2M
@@ -39,20 +51,27 @@ jobs:
           persist-credentials: false
       - name: Validate release tag and derive metadata
         id: meta
-        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ inputs.architecture }}
         run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          version="${GITHUB_REF_NAME#v}"
-          printf 'image=ghcr.io/%s\nversion=%s\n' "${GITHUB_REPOSITORY,,}" "$version" >> "$GITHUB_OUTPUT"
+          [[ "$GITHUB_EVENT_NAME" == release ]]
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]]
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$ARCH" == amd64 || "$ARCH" == arm64 ]]
+          printf 'image=ghcr.io/%s\nversion=%s\n' "${GITHUB_REPOSITORY,,}" "$VERSION" >> "$GITHUB_OUTPUT"
           mkdir -p release-reports
       - name: Unit and static tests
         run: |
           python3 -m unittest discover -s tests -p test_unit.py -v
+          python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
           bash -n scripts/entrypoint.sh
           bash -n tests/test_operations.sh
           shellcheck scripts/entrypoint.sh tests/test_operations.sh
           python3 tests/test_compose.py
       - name: Build release candidate
+        id: build
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           ARCH: ${{ inputs.architecture }}
@@ -63,8 +82,16 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --tag "$CLAMAV_ICAP_IMAGE" .
           [[ $(docker image inspect "$CLAMAV_ICAP_IMAGE" --format '{{.Os}}/{{.Architecture}}') == "linux/$ARCH" ]]
+          image_id=$(docker image inspect "$CLAMAV_ICAP_IMAGE" --format '{{.Id}}')
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'image_id=%s\n' "$image_id" >> "$GITHUB_OUTPUT"
       - name: Start exact candidate image
-        run: docker compose up -d --no-build --pull never --wait --wait-timeout 1500
+        env:
+          TESTED_ID: ${{ steps.build.outputs.image_id }}
+        run: |
+          [[ "$(docker image inspect "$CLAMAV_ICAP_IMAGE" --format '{{.Id}}')" == "$TESTED_ID" ]]
+          [[ "$(docker compose config --images)" == "$CLAMAV_ICAP_IMAGE" ]]
+          docker compose up -d --no-build --pull never --wait --wait-timeout 1500
       - name: Test release candidate
         run: |
           python3 tests/test_integration.py
@@ -126,14 +153,18 @@ jobs:
         env:
           IMAGE: ${{ steps.meta.outputs.image }}
           ARCH: ${{ inputs.architecture }}
+          TESTED_ID: ${{ steps.build.outputs.image_id }}
         run: |
           set -o pipefail
           candidate="$IMAGE:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$ARCH"
-          docker tag "$CLAMAV_ICAP_IMAGE" "$candidate"
+          [[ "$(docker image inspect "$CLAMAV_ICAP_IMAGE" --format '{{.Id}}')" == "$TESTED_ID" ]]
+          docker tag "$TESTED_ID" "$candidate"
           docker push "$candidate" | tee "$RUNNER_TEMP/ghcr-push.log"
           digest=$(sed -nE 's/.*digest: (sha256:[a-f0-9]{64}) .*/\1/p' "$RUNNER_TEMP/ghcr-push.log" | tail -n 1)
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          docker buildx imagetools inspect "$IMAGE@$digest"
+          # Docker image IDs can identify either a config or a platform manifest.
+          docker buildx imagetools inspect --raw "$IMAGE@$digest" | \
+            python3 -B scripts/check_release.py platform-manifest --digest "$digest" --tested-id "$TESTED_ID"
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2

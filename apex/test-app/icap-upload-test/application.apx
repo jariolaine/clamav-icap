@@ -1,5 +1,6 @@
 app ICAP-UPLOAD-TEST (
     name: ICAP Upload Test
+    version: Release 2.0.0
     logo {
         type: text
         text: &APP_TITLE.
@@ -43,9 +44,11 @@ app ICAP-UPLOAD-TEST (
     security {
         allowBotAccess: true
     }
+    globalization {
+        translationMethod: textMessages
+    }
     runtime {
         allowFeedback: true
-        compatibilityMode: 24.2
     }
     advanced {
         modernizeApp: true
