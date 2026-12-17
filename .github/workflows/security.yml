@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - 'Dockerfile'
+      - 'Makefile'
       - '.dockerignore'
       - 'docker-compose*.yml'
       - 'config/**'

@@ -70,7 +70,7 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: APEX regression and distribution tests
-        run: node --test apex/plugin/tests/*.test.cjs apex/test-app/tests/diagnostics.test.js
+        run: make test-apex
   build-amd64:
     needs: [preflight, apex-tests]
     uses: ./.github/workflows/release-build.yml

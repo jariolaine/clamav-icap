@@ -33,9 +33,14 @@ each deployment, not just `latest`.
   it. A mutable base tag is not a reproducible snapshot; pin a reviewed
   digest when the release process requires reproducibility and refresh it
   deliberately. Review packaged ClamAV/C-ICAP compatibility as well as security.
-- Update the pinned actionlint and Trivy version, upstream checksum, related
+- Update the pinned actionlint (CI and local installation instructions) and Trivy
+  version, upstream checksum, related
   tests and documentation together. Review Node/Python and runner updates for
   actual compatibility. Do not fetch unverified scripts or binaries in CI.
+- Run `make check` and `make build` for routine changes; run `make integration`
+  and `make scan` for runtime/dependency changes on dedicated native development
+  hosts. Confirm the full CI tier and scan on both architectures. Do not treat
+  a local single-platform result as release approval.
 - Rebuild, test and scan both architectures with the current source. Update
   upstream packages rather than deleting used functionality or weakening
   policy merely to hide findings. The removed Pebble utility is not used by
@@ -95,6 +100,11 @@ even if the gate fails, and repeat on the other architecture when that platform
 is deployed. Do not copy real credentials or raw deployment data into reports.
 
 ## Registry and repository hygiene
+
+- Review local disposable test reports and image tags after each maintenance
+  session. Remove only the printed, no-longer-needed unique development tags
+  and report directories; do not prune shared Docker resources or production
+  signature volumes. Retain approved evidence when needed for a review.
 
 - Retain validated release index digests, child manifests and associated
   attestations for supported and deployed versions. Keep rollback references
