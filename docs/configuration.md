@@ -55,8 +55,47 @@ The standalone `env.example` also sets the standard Compose control variable
 These are not passed into the scanner container. Use relative file paths or
 explicit `-f` options, especially with Windows drive-letter paths.
 
-Unset or empty application values select the listed defaults. Bind variables alone never
-publish a port: explicitly select `docker-compose.publish.yml`. See
+## Precedence and value formats
+
+No application setting is mandatory for a default local deployment; the
+defaults are not a guarantee of production suitability. Compose interpolates
+the selected environment file (normally `.env`, or explicit `--env-file`)
+and shell environment. Exported shell variables take precedence over values
+from the environment file; the selected Compose files can also override
+settings (for example the build override forces `clamav-icap:local`).
+Unset or empty values select the listed defaults via the `:-` expressions
+and the runtime renderer. See
+[Compose interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation).
+
+The runtime renderer accepts decimal integers in the documented ranges,
+positive integer byte counts or K/M suffixes (case-insensitive) for scanner
+sizes, and `true`/`false` (case-insensitive) for booleans. Compose consumes
+resource sizes, durations, port, restart policy and logging options in Docker's
+own formats; these are not validated by the scanner renderer. Inspect the
+effective model locally before recreating the scanner:
+
+```bash
+docker compose config --quiet
+docker compose config --images clamav-icap
+```
+
+For example, the following synthetic settings provide a tighter upload scan
+limit and retain the normal self-test interval and corresponding maximum age:
+
+```dotenv
+CLAMAV_ICAP_MAX_FILE_SIZE=50M
+CLAMAV_ICAP_MAX_SCAN_SIZE=100M
+CLAMAV_ICAP_SELFTEST_INTERVAL_SECONDS=3600
+CLAMAV_ICAP_SELFTEST_MAX_AGE_SECONDS=3900
+```
+
+The example keeps the normal hourly self-test and age; enforce a caller
+per-file maximum of at most 50 MiB and validate failure cases. Never publish
+an unredacted effective Compose configuration containing private environment
+values.
+
+Bind variables alone never publish a port: explicitly select
+`docker-compose.publish.yml`. See
 [networking and host publishing](deployment.md#networking-and-host-publishing).
 Compose and Docker validate their settings separately from the runtime renderer.
 

@@ -119,6 +119,34 @@ index, its child manifests and their attestations; remove obsolete candidate
 references only with care, because deleting a package version may also delete
 release tags sharing that digest or child manifests needed by a release.
 
+## Release notes and verification record
+
+Use the same structure for each stable release:
+
+- **Overview:** reason for the release and its scope.
+- **Changes:** features, fixes, security, development and documentation as
+  applicable. Call out changed defaults or removed behavior.
+- **Compatibility and migration:** scanner platforms, Compose/configuration
+  implications, APEX/ORDS requirements, independent plug-in version and any
+  unresolved limitations.
+- **Container image:** expected fixed and rolling aliases, supported platforms,
+  and instructions for digest and attestation verification. Describe images
+  as expected until the publication workflow actually succeeds.
+- **Assets:** importable APEX plug-in SQL and optional test-application archive
+  when included; identify the source revision and tested component versions.
+- **Validation:** tests actually performed, remaining limitations and the
+  link to the [deployment acceptance checklist](verification.md).
+- **Full changelog:** compare the previous successful release tag with the new
+  one on GitHub (use the actual tags).
+
+Prepare all intended assets and notes before publishing an immutable release.
+After the publishing workflow succeeds, retain its verified index and child
+digests, attestations and scan evidence; if release notes cannot be edited,
+record this separately in an appropriate verification record. Never imply
+that image publication or live application acceptance occurred merely because
+a GitHub Release is visible. Follow the [security policy](../SECURITY.md)
+and [maintenance guidance](maintenance.md) for findings and retention.
+
 ## APEX components
 
 Before publishing a stable release:

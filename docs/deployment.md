@@ -21,8 +21,10 @@ ords --config /path/to/ords/config config set icap.port 1344
 Restart ORDS. If ORDS is a separate container, put both services on a trusted
 private Docker network, leave host publishing disabled and use `clamav-icap`
 as the hostname and `1344` as the port. No host port is published by default.
-Neither ICAP nor the native clamd protocol provides authentication. Do not
+The shipped ICAP service does not provide authentication or TLS, and the
+native clamd protocol is confined to a container-local Unix socket. Do not
 publish this service to the internet or allow untrusted clients to access it.
+See [architecture and trust boundaries](architecture.md).
 
 ### Mandatory upload policy (production release gate)
 
@@ -160,20 +162,134 @@ the same project name. To publish a locally built image to a host port, append
 `docker-compose.publish.yml` to `COMPOSE_FILE` (or supply all three `-f` flags).
 This only publishes the service port; it does not push an image to a registry.
 
+## Production prerequisites and resources
+
+- Use a supported Linux AMD64 or ARM64 Docker host with Compose v2, working
+  DNS and outbound access for the image and signature updates.
+- Keep the scanner on a trusted network; select host publishing only when
+  needed. Verify the actual port mapping, routing and restrictions.
+- The Compose file uses `init: true`, `no-new-privileges:true`, drops all
+  capabilities and adds CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER and KILL
+  for setup and process supervision. No privileged mode, host network or
+  Docker socket mount is required. The supervisor uses root and the scanner
+  services run under their service accounts.
+- Defaults are 6 GiB RAM, 2 CPUs, 256 PIDs, 1 GiB scanner temporary tmpfs and
+  64 MiB log tmpfs. Allow host overhead and benchmark concurrent scanning,
+  expanded archives, signature load/reload, PID usage and tmpfs exhaustion.
+  Temporary storage is charged to memory. Do not treat these defaults as a
+  sizing guarantee; review [configuration](configuration.md#runtime-and-resources).
+- A single project-scoped `clamav-db` volume holds signatures. Keep the
+  same project identity for upgrades. Raw logs are nonpersistent and their
+  rotation is not a durable audit mechanism; see [logging](logging.md).
+- Verify image origin, exact digest, security findings, signature freshness
+  and the full [acceptance checklist](verification.md) before allowing
+  production uploads. Preserve compatible backups for recovery.
+
 ## Operational maintenance
 
-Keep the same Compose project name to retain the signature volume. Back up
-configuration and block or quarantine uploads during maintenance. Verify health
-and the actual ORDS upload path before reopening uploads.
+Review the [maintenance guide](maintenance.md) for the ongoing operational,
+dependency and security review schedule. Use the procedure below for changes
+to a published scanner image.
 
-`docker compose down` preserves the database volume; `docker compose down -v`
-**deletes** it. Do not run `down -v` during routine maintenance.
+## Upgrading and rolling back
+
+Use this procedure for a published-image deployment; do not select
+`docker-compose.build.yml` for a digest-pinned release. For a scanner included
+in a parent Compose project, run operations from that project's directory and
+use its existing file selection and actual service name. The examples below
+assume the service is named `clamav-icap`.
+
+### Prepare the upgrade
+
+1. Verify the new successful stable release, platform and shared index digest
+   using [releasing](releasing.md#image-tags-and-verification). Review its security
+   findings and compatibility. Use the matching released Compose files, not
+   an arbitrary checkout from main.
+2. Record the current running image, release digest, Compose project name,
+   selected Compose files and effective settings. For example, with the
+   existing published-image deployment selected:
+
+   ```bash
+   docker compose config --images clamav-icap
+   docker compose ps clamav-icap
+   docker inspect --format '{{.Config.Image}} {{.Image}}' "$(docker compose ps -q clamav-icap)"
+   docker image inspect "$(docker inspect --format '{{.Image}}' "$(docker compose ps -q clamav-icap)")" \
+     --format '{{json .RepoDigests}}'
+   ```
+
+   The local image ID is not necessarily the published index digest. Record
+   the verified previous index reference separately; if the currently running
+   image cannot be identified and verified, establish a recovery plan before
+   proceeding. Do not resolve a moved `latest` tag and assume it identifies
+   the previously running image.
+3. Back up the Compose files, private environment configuration, network
+   settings and relevant application/state data; protect backups and
+   verify recovery. Plan a consistent backup or snapshot of signature
+   data if compatibility or recovery requires it. Do not restore stale
+   signatures just to pass startup.
+4. Block uploads or retain them inaccessible in quarantine for the
+   maintenance period, and validate changes on a separate test deployment
+   first.
+
+### Apply and verify the new release
+
+In the existing deployment configuration set `CLAMAV_ICAP_IMAGE` to the
+verified immutable index reference (replace the placeholder):
+
+```dotenv
+CLAMAV_ICAP_IMAGE=ghcr.io/jariolaine/clamav-icap@sha256:REPLACE_WITH_VERIFIED_INDEX_DIGEST
+```
+
+Check any exported shell variables or parent configuration that could override
+the environment file. Keep the same Compose project, network and host-publish
+selection (host-based ORDS still requires its mapping). Run:
+
+```bash
+docker compose config --images clamav-icap
+# Confirm the resolved reference is exactly the approved new digest before continuing.
+docker compose pull clamav-icap
+docker compose up -d --no-deps --no-build --pull never --force-recreate \
+  --wait --wait-timeout 1800 clamav-icap
+docker compose ps clamav-icap
+docker compose logs --tail=150 clamav-icap
+```
+
+Use a supported Compose version; allow a longer wait if configured startup and
+download limits require it. This recreates only the selected scanner service
+and preserves its named volume. If a pull or readiness check fails, stop and
+investigate rather than continuing to reopen uploads.
+
+Check the running image reference/ID, loaded signature age, self-test and
+actual clean/rejected upload behavior, including scanner failure policy, in an
+authorized acceptance environment. Verify the intended production configuration
+and confirm the acceptance criteria in [verification](verification.md) before
+allowing uploads.
+
+### Rollback
+
+If a release cannot be accepted, keep uploads blocked or inaccessible.
+Determine whether reverting is safe: the previous image must still be reviewed
+against current security findings and compatible with the signature data.
+Restore the previous compatible Compose files, settings and the recorded
+verified previous digest instead of a moving tag; repeat the pull and
+service-only recreation commands above. If an incompatible state change
+requires restoration, follow the tested backup/recovery plan. Verify health,
+fresh signatures, and actual application acceptance again. If recovery does
+not meet the security gate, leave uploads blocked and investigate.
+
+Do not run `docker compose down -v` during routine maintenance or rollback;
+it deletes the signature volume (and may delete other project volumes).
+
+### Package inventory
 
 Inspect package versions with:
 
 ```bash
 docker compose exec clamav-icap cat /opt/clamav-icap/packages.tsv
 ```
+
+See [maintenance and security reviews](maintenance.md) for recurring
+operational and dependency review.
 
 ## References
 
