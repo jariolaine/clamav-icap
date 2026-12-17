@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate GitHub Actions workflows
+      - name: Install checksum-verified actionlint
         shell: bash
         run: |
           archive="$RUNNER_TEMP/actionlint_1.7.12_linux_amd64.tar.gz"
@@ -29,32 +29,12 @@ jobs:
             --output "$archive"
           printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -color
-      - name: Python unit tests
-        run: python3 -m unittest discover -s tests -p test_unit.py -v
-      - name: Release policy unit tests
-        run: python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
-      - name: Security tooling unit tests
-        run: python3 -B -m unittest discover -s tests -p test_security.py -v
-      - name: Repository and OCI metadata tests
-        run: python3 -B -m unittest discover -s tests -p test_repository.py -v
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: APEX regression and distribution tests
-        run: node --test apex/plugin/tests/*.test.cjs apex/test-app/tests/diagnostics.test.js
-      - name: Shell syntax
-        run: |
-          for script in scripts/*.sh tests/*.sh; do
-            bash -n "$script"
-          done
-      - name: ShellCheck
-        run: shellcheck -x scripts/*.sh tests/*.sh
-      - name: Compose configuration
-        run: python3 tests/test_compose.py
-      - name: Validate runtime-only Docker build context
-        run: python3 -B tests/check_build_context.py
+      - name: Run common development checks
+        run: make check ACTIONLINT="$RUNNER_TEMP/actionlint"
       - name: Unit check summary
         if: always()
         run: |
@@ -80,16 +60,10 @@ jobs:
           persist-credentials: false
       - name: Validate container build
         env:
-          ARCH: ${{ matrix.architecture }}
-        run: |
-          source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          docker buildx build --platform "linux/$ARCH" --pull \
-            --output type=docker,oci-mediatypes=true --provenance=false --sbom=false \
-            --build-arg "IMAGE_SOURCE=$source" --build-arg "IMAGE_REVISION=$GITHUB_SHA" \
-            --tag clamav-icap:local .
-          [[ $(docker image inspect clamav-icap:local --format '{{.Os}}/{{.Architecture}}') == "linux/$ARCH" ]]
-          docker image inspect clamav-icap:local --format '{{json .Config.Labels}}' | \
-            python3 -B scripts/image_metadata.py verify-labels --source "$source" --version dev --revision "$GITHUB_SHA"
+          PLATFORM: linux/${{ matrix.architecture }}
+          DEV_SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          DEV_REVISION: ${{ github.sha }}
+        run: make build
 
   integration:
     needs: unit

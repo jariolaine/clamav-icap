@@ -63,16 +63,7 @@ jobs:
           printf 'image=ghcr.io/%s\nversion=%s\n' "${GITHUB_REPOSITORY,,}" "$VERSION" >> "$GITHUB_OUTPUT"
           mkdir -p release-reports
       - name: Unit and static tests
-        run: |
-          python3 -m unittest discover -s tests -p test_unit.py -v
-          python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
-          python3 -B -m unittest discover -s tests -p test_security.py -v
-          python3 -B -m unittest discover -s tests -p test_repository.py -v
-          for script in scripts/*.sh tests/*.sh; do
-            bash -n "$script"
-          done
-          shellcheck -x scripts/*.sh tests/*.sh
-          python3 tests/test_compose.py
+        run: make test-unit lint-shell test-compose
       - name: Build release candidate
         id: build
         env:

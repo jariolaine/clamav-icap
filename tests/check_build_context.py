@@ -12,6 +12,7 @@ EXCLUDED = {
     "env.example", "docker-compose.yml", "config/private.key",
     "config/untracked.conf", "config/nested/secret.conf", "scripts/private.env",
     "scripts/check_release.py", "scripts/promote_release.py",
+    "Makefile", "scripts/development.py", "tests/test_development.py",
     "scripts/image_metadata.py", "scripts/install-trivy.sh",
     "scripts/scan-container.sh", "scripts/__pycache__/health.pyc",
     "apex/plugin/dist/plugin.sql", "tests/test_repository.py",

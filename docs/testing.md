@@ -2,64 +2,107 @@
 
 [Back to README](../README.md)
 
-Host-side tests use standard-library Python (no pip dependencies). The Compose
-model suite also requires Docker Compose v2.
+## Common development commands
+
+Run these commands from the repository root on native AMD64 or ARM64 Linux.
+Install GNU Make, Bash, Python 3, Node.js 24 LTS, actionlint, ShellCheck,
+Docker Engine with Compose v2 and Buildx, curl, tar, SHA-256 tooling and zip.
+The Python and JavaScript suites have no package-manager dependencies.
+The development commands never push images or modify GitHub releases.
+
+| Command | Purpose |
+| --- | --- |
+| `make help` or `make` | List targets; no Docker or network activity. |
+| `make lint` | actionlint, Bash syntax and ShellCheck. |
+| `make test-unit` | Python unit, release-policy, security-tooling, metadata and development-runner tests. No Docker or network. |
+| `make test-apex` | JavaScript behavior and distribution/export consistency (Node.js 24). |
+| `make test-compose` | All Compose model combinations; no service startup. |
+| `make test` | Python, APEX and Compose tests. |
+| `make check` | Lint, all local non-service tests and the synthetic runtime-only build-context check. |
+| `make build` | Pull/rebuild and inspect a native `clamav-icap:dev-ci` image. |
+| `make smoke` | Build and start an isolated scanner; health wait and clean/EICAR probe. |
+| `make integration` | Fresh isolated scanner; smoke probe plus full ICAP and destructive recovery/persistence tests. |
+| `make scan` | Fresh native image, checksum-verified Trivy and the same blocking security policy as CI. |
+| `make ci` | `make check` followed by `make build` (local ordinary PR tier). |
+
+`make check` needs local Docker tooling for the model and synthetic context
+checks, but does not start the scanner or pull a base image. No credentials
+are needed for the mocked Python release and security-policy tests.
+
+### Install actionlint
+
+Use actionlint 1.7.12 to match the CI pin. If already installed on PATH, simply
+run `make lint-workflows`. On native Linux AMD64, install the same archive
+verified by CI into a user-owned directory (no sudo needed):
 
 ```bash
-python3 -m unittest discover -s tests -p test_unit.py -v
-python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
-python3 -B -m unittest discover -s tests -p test_security.py -v
-python3 -B -m unittest discover -s tests -p test_repository.py -v
-python3 -B tests/check_build_context.py  # requires Docker Buildx
-python3 tests/test_compose.py
-for script in scripts/*.sh tests/*.sh; do
-  bash -n "$script"
-done
-shellcheck -x scripts/*.sh tests/*.sh  # if installed
+(
+  set -euo pipefail
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  archive="$work/actionlint.tar.gz"
+  curl --fail --silent --show-error --location --retry 3 \
+    https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+    --output "$archive"
+  printf '%s  %s\n' 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$archive" | sha256sum --check
+  tar -xzf "$archive" -C "$work" actionlint
+  mkdir -p "$HOME/.local/bin"
+  install -m 0755 "$work/actionlint" "$HOME/.local/bin/actionlint"
+)
 ```
 
-The release policy suite verifies event-specific required CI outcomes, exact
-default-branch workflow-run selection (including pagination and reruns),
-platform manifest identity for both Docker image stores, and fail-closed fixed
-registry alias promotion using mocked API and registry responses. It requires
-no credentials, Docker or network access. The security tooling tests use
-mocked Docker, Trivy and download commands; they validate architecture selection,
-checksum rejection, the blocking policy, report completeness and failure
-propagation without downloading a scanner or vulnerability database.
-
-The Compose model suite checks all four file combinations, verifies that bind
-variables cannot publish ports by themselves, and tests defaults and custom
-settings without creating containers. For the host-side ICAP suite, start a
-healthy disposable container with the publishing override selected:
+On ARM64, select the matching Linux ARM64 archive from the
+[actionlint release](https://github.com/rhysd/actionlint/releases/tag/v1.7.12)
+and independently verify its published checksum before installing it.
+The AMD64 checksum above must not be used for an ARM64 archive. Update the
+version and checksum in this guide and CI together.
 
 ```bash
-python3 tests/test_integration.py  # install zip for encrypted ZIP fixture
-# For a different mapped endpoint: ICAP_HOST=127.0.0.1 ICAP_PORT=2344 python3 tests/test_integration.py
+export PATH="$HOME/.local/bin:$PATH"
+make check
+# Or select a specific already-installed binary:
+make check ACTIONLINT="$HOME/.local/bin/actionlint"
 ```
 
-To validate limit behavior, use a **disposable** deployment with small limits.
-Do not run this against the production scanner. Use a separate Compose project
-and free localhost port to avoid conflicts. Run the operations suite only with
-a single disposable scanner replica and keep the same file selection for all
-commands. The example uses the default localhost port and expects it to be free.
+### Native build and isolated scanner tests
+
+`PLATFORM` defaults to the host's Linux architecture. Explicit values must
+match the host and Docker server; no emulated build is treated as native.
+For example, on an AMD64 development host:
 
 ```bash
-export COMPOSE_PATH_SEPARATOR=:
-export COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml:docker-compose.publish.yml
-export COMPOSE_PROJECT_NAME=clamav-icap-test
-export CLAMAV_ICAP_BIND_ADDRESS=127.0.0.1 CLAMAV_ICAP_BIND_PORT=1344
-export ICAP_HOST=127.0.0.1 ICAP_PORT=1344
-export CLAMAV_ICAP_RESTART_POLICY=unless-stopped
-docker compose build --pull
-CLAMAV_ICAP_MAX_FILE_SIZE=1M CLAMAV_ICAP_MAX_SCAN_SIZE=2M \
-  docker compose up -d --no-build --pull never --force-recreate --wait --wait-timeout 1500
-TEST_FILE_LIMIT_BYTES=1048576 TEST_SCAN_LIMIT_BYTES=2097152 \
-  python3 tests/test_integration.py
-CLAMAV_ICAP_MAX_FILE_SIZE=1M CLAMAV_ICAP_MAX_SCAN_SIZE=2M \
-  ALLOW_DESTRUCTIVE_TESTS=yes bash tests/test_operations.sh
-# Only for this disposable test project:
-docker compose down -v
+make build PLATFORM=linux/amd64
+make smoke
+make integration
+make scan
 ```
+
+Use a dedicated **local development Docker daemon**, not a production host.
+The commands reject non-Unix Docker endpoints and a mismatched native
+architecture. Docker socket access is privileged. Local image metadata uses
+`dev` and `unknown`; the PR build supplies the actual checked-out commit and
+repository URL. Build/scan failures propagate, and no existing deployment
+image tag is reused by the disposable test commands.
+
+Smoke and integration select the base and publishing Compose files explicitly
+and start a uniquely tagged image built by Buildx. They ignore the caller's
+deployment-specific `.env`, Compose project/file variables and scanner/ICAP
+settings. The project name, volume, test image tag and free loopback port are
+chosen per invocation. Both use a fresh database and wait up to 1,500 seconds
+for startup health, so allow time and network access for signature downloads.
+The full integration suite also requires `zip` and sets 1 MiB file and 2 MiB
+scan limits to exercise protective limit behavior. It deliberately kills and
+restarts processes and recreates the disposable container.
+
+The runner prints the disposable project, image tag and private temporary
+report directory. It records Compose status and logs and runs `docker compose
+down -v` for its own project on success or failure after attempting startup.
+A forced kill or unavailable Docker daemon can prevent cleanup; investigate
+the printed project name before removing any remaining resources. Test image
+tags and reports are intentionally retained for debugging. After reviewing
+them, remove the exact disposable tag with `docker image rm TAG` (replace
+`TAG` with the printed development tag) and delete only its report directory.
+Never use a global prune or delete production volumes as a test cleanup step.
 
 The limit suite expects an explicit blocked ICAP response. If the installed
 module instead passes the object or returns an ambiguous error, the suite must
@@ -111,7 +154,7 @@ From the repository root, run the dependency-free JavaScript regression and
 export consistency tests using Node.js 24 LTS (the version line used in CI):
 
 ```bash
-node --test apex/plugin/tests/*.test.cjs apex/test-app/tests/diagnostics.test.js
+make test-apex
 ```
 
 These tests cover native submission tracking, ORDS rejection matching,
@@ -137,7 +180,7 @@ Dependabot proposes weekly GitHub Actions and Docker dependency updates.
 Review those updates rather than automatically merging them. Check the
 ARG-based Ubuntu image default manually if Dependabot cannot resolve it.
 
-CI runs Python unit, APEX regression and distribution consistency, Bash,
+CI uses `make check` for Python unit, APEX regression and distribution consistency, Bash,
 ShellCheck, Compose, repository and OCI metadata, Docker context, release-policy,
 security-tooling and actionlint checks on branch pushes,
 pull requests and manual dispatch. Tag pushes do not trigger this workflow. The APEX suite runs once in the unit/static job using Node.js 24 LTS.
@@ -148,7 +191,7 @@ version and checksum together.
 CI validates all Compose file combinations. Native integration jobs use the
 source-build override, not the published image, and select the publishing
 override explicitly for host-side tests. After unit checks succeed, pull
-requests and non-main pushes use the same explicit OCI Buildx exporter as the
+requests and non-main pushes use `make build` with the same explicit OCI Buildx exporter as the
 release builds on both native architectures, checking the label values and
 architecture without starting the scanner or pushing to a registry. Default-branch
 pushes and manual dispatch instead build and run the full integration/operations
@@ -218,18 +261,18 @@ the default tag is mutable.
 
 ### Local security scan
 
-From the repository root, with Docker running:
+From the repository root, with a local native Docker daemon running:
 
 ```bash
-work=$(mktemp -d)
-bash scripts/install-trivy.sh "$work/trivy-bin"
-docker buildx build --pull --load --file Dockerfile --tag clamav-icap:security .
-bash scripts/scan-container.sh "$work/trivy-bin/trivy" clamav-icap:security "$work/reports"
+make scan
 ```
 
-Review the reports under `$work/reports`, even when the last command exits
-nonzero. Use a new report directory for every scan; the script refuses to
-overwrite prior reports. No scanner service or production volumes are needed.
+The runner builds with `--pull`, verifies the image's platform and OCI labels,
+installs checksum-verified Trivy and invokes the same scan script as CI.
+Review the printed report directory's `security/` subdirectory even when
+the gate fails. No scanner service or production volumes are needed.
+For an already published immutable image rather than a new source build,
+use the [deployed-image scan procedure](maintenance.md#scan-a-deployed-immutable-image).
 
 ## Release validation
 

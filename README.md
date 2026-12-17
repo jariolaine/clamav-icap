@@ -231,6 +231,21 @@ a routine update: it deletes the signature volume.
 See [maintenance and security reviews](docs/maintenance.md) for ongoing
 dependency, vulnerability, registry and operational reviews.
 
+## Development
+
+From the repository root on a native Linux development host:
+
+```bash
+make help
+make check
+make build
+```
+
+Use `make ci` for the local PR tier, `make smoke` and `make integration` for
+disposable scanner tests, and `make scan` for the vulnerability gate.
+See [contributing](CONTRIBUTING.md) and [testing](docs/testing.md) for
+prerequisites, isolation, diagnostics and the complete command reference.
+
 ## Documentation
 
 ### Deployment and operations

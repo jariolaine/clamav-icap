@@ -8,7 +8,7 @@ tests that exercise the behavior being changed.
 
 ## Development prerequisites
 
-Use a supported Linux development environment, Git, Bash, Python 3 (standard
+Use a supported Linux development environment, Git, GNU Make, Bash, Python 3 (standard
 library), Node.js 24 LTS (APEX tests), Docker Engine, Compose v2 and Buildx,
 ShellCheck, actionlint, curl, jq, SHA-256 tooling and zip (encrypted archive
 fixture). GitHub CLI is optional for pull requests and release verification.
@@ -56,27 +56,21 @@ required.
 From the repository root, run the standard local checks:
 
 ```bash
-actionlint -color
-python3 -B -m unittest discover -s tests -p test_unit.py -v
-python3 -B -m unittest discover -s tests -p 'test_release*.py' -v
-python3 -B -m unittest discover -s tests -p test_security.py -v
-python3 -B -m unittest discover -s tests -p test_repository.py -v
-node --test apex/plugin/tests/*.test.cjs apex/test-app/tests/diagnostics.test.js
-for script in scripts/*.sh tests/*.sh; do
-  bash -n "$script" || exit 1
-done
-shellcheck -x scripts/*.sh tests/*.sh
-python3 tests/test_compose.py
-python3 -B tests/check_build_context.py
+make help
+make check
+make build
 git diff --check
 ```
 
-The Compose model and build-context checks require Docker tooling; they do not
-start the scanner service. See the [testing guide](docs/testing.md) for native
-image builds, disposable integration and operations tests, and security scans.
-The operations suite deliberately kills managed processes and can recreate
-containers and remove test volumes. Never run it against a production service;
-use a dedicated project, image and free localhost port.
+`make ci` runs the static checks and native image build, matching the ordinary
+PR tier. For runtime changes, also run `make integration` and `make scan` on
+the appropriate native development host. See the [testing guide](docs/testing.md)
+for tool installation, the complete command reference and expected reports.
+The integration target creates a unique disposable Compose project, image and
+loopback binding, ignores deployment-specific environment files and removes
+only its own test containers and volumes. It performs destructive process
+recovery and persistence tests; never use the low-level operations script
+against a production service. Use a dedicated local development Docker daemon.
 
 Do not weaken the upload policy, scanner assertions, vulnerability checks or
 release identity verification to get a green run. Report environmental blockers
