@@ -19,7 +19,7 @@ RUNTIME_SCRIPTS = (
     "scripts/configure.py", "scripts/entrypoint.sh", "scripts/health.py",
     "scripts/log_process.py", "scripts/probe.py",
 )
-RUNTIME_INPUTS = set(RUNTIME_CONFIG + RUNTIME_SCRIPTS)
+RUNTIME_INPUTS = set(RUNTIME_CONFIG + RUNTIME_SCRIPTS) | {"LICENSE"}
 VERSION = "1.2.3"
 REVISION = "a" * 40
 AMD64 = "sha256:" + "b" * 64
@@ -29,7 +29,6 @@ EXPECTED = {
     "org.opencontainers.image.description": "ClamAV and C-ICAP antivirus scanning service for Oracle ORDS, APEX and other ICAP clients",
     "org.opencontainers.image.source": "https://github.com/jariolaine/clamav-icap",
     "org.opencontainers.image.url": "https://github.com/jariolaine/clamav-icap",
-    "org.opencontainers.image.licenses": "MIT",
     "org.opencontainers.image.version": VERSION,
     "org.opencontainers.image.revision": REVISION,
 }
@@ -153,6 +152,7 @@ class RepositoryTests(unittest.TestCase):
                         value = args[value[1:]]
                     labels[key] = value
         oci.verify_metadata(labels, oci.metadata(oci.SOURCE, "dev", "unknown"))
+        self.assertNotIn(oci.PREFIX + "licenses", labels)
 
     def test_explicit_runtime_copy(self):
         logical = (ROOT / "Dockerfile").read_text().replace("\\\n", " ").splitlines()
@@ -160,13 +160,14 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(copies, [
             list(RUNTIME_CONFIG) + ["/opt/clamav-icap/config/"],
             list(RUNTIME_SCRIPTS) + ["/opt/clamav-icap/scripts/"],
+            ["LICENSE", "/usr/share/doc/clamav-icap/LICENSE"],
         ])
 
     def test_build_context_allowlist(self):
         rules = [line.strip() for line in (ROOT / ".dockerignore").read_text().splitlines()
                  if line.strip() and not line.startswith("#")]
         self.assertEqual(rules, [
-            "**", "!Dockerfile", "!config/", "config/**",
+            "**", "!Dockerfile", "!LICENSE", "!config/", "config/**",
             *("!" + path for path in RUNTIME_CONFIG),
             "!scripts/", "scripts/**", *("!" + path for path in RUNTIME_SCRIPTS),
         ])

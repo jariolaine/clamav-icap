@@ -272,4 +272,10 @@ prerequisites, isolation, diagnostics and the complete command reference.
 ### Project information
 
 - [Contributing](CONTRIBUTING.md)
-- [Release notes](https://github.com/jariolaine/clamav-icap/releases) · [Security policy](SECURITY.md) · [MIT License](LICENSE)
+- [Release notes](https://github.com/jariolaine/clamav-icap/releases) · [Security policy](SECURITY.md)
+
+## License
+
+The ClamAV-ICAP project source code is licensed under the [MIT License](LICENSE).
+The container image includes Ubuntu, ClamAV, C-ICAP and other third-party software
+distributed under their respective licenses.

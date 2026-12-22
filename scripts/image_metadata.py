@@ -31,7 +31,6 @@ def metadata(source, version, revision, *, release=False):
         "description": DESCRIPTION,
         "source": source,
         "url": source,
-        "licenses": "MIT",
         "version": version,
         "revision": revision,
     }.items()}

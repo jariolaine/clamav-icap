@@ -13,9 +13,9 @@ the project source and can also be attached as release assets.
 ## Repository and package settings
 
 - Enable GitHub Actions and allow the pinned actions used by the workflows.
-- Keep repository default workflow permissions read-only. The architecture-specific release jobs and final publishing job
-  request `packages: write`, `id-token: write`, `attestations: write` and
-  `artifact-metadata: write` in addition to `contents: read`.
+- Keep repository default workflow permissions read-only. The architecture-specific
+  release jobs and final publishing job request `packages: write`, `id-token: write`,
+  `attestations: write` and `artifact-metadata: write` in addition to `contents: read`.
 - Require the GitHub Actions check `CI required` in the default-branch ruleset.
   During migration, keep the old `build` requirement until the new check is
   available and working, then replace it with `CI required`. The legacy job
@@ -69,10 +69,10 @@ the project source and can also be attached as release assets.
    (`ubuntu-26.04` and `ubuntu-26.04-arm`). Each builds once with Buildx,
    applies the final OCI labels before testing, verifies the architecture and
    label values, tests the local candidate, removes the disposable deployment
-   and scans the exact tested local image using the same checksum-verified Trivy installer and scan
-   script as the security workflow. It generates a CycloneDX SBOM and complete
-   vulnerability report, and blocks fixable HIGH/CRITICAL findings. The
-   scanner records and checks the local image ID before promotion; scanner,
+   and scans the exact tested local image using the same checksum-verified Trivy
+   installer and scan script as the security workflow. It generates a CycloneDX
+   SBOM and complete vulnerability report, and blocks fixable HIGH/CRITICAL findings.
+   The scanner records and checks the local image ID before promotion; scanner,
    database or report errors also block publication.
    See [container security scanning](testing.md#container-security-scanning).
    The preflight requires the latest applicable push or manual CI run on the
@@ -192,10 +192,10 @@ Each platform image configuration contains these standard
 | `title` | ClamAV ICAP for Oracle ORDS |
 | `description` | Purpose of the scanner |
 | `source`, `url` | GitHub repository URL |
-| `licenses` | MIT (project code; bundled packages retain their own licenses) |
 | `version` | Stable release version without the leading v |
 | `revision` | Full validated release commit SHA |
 
+The optional `licenses` field is omitted; see the [project and container licensing](../README.md#license).
 The OCI index contains matching annotations. The workflow explicitly requests
 OCI media types with `--output type=docker,oci-mediatypes=true` when loading
 each tested candidate locally. Releases require that the runner image store
