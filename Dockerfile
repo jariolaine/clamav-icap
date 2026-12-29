@@ -9,7 +9,6 @@ LABEL org.opencontainers.image.title="ClamAV ICAP for Oracle ORDS" \
       org.opencontainers.image.description="ClamAV and C-ICAP antivirus scanning service for Oracle ORDS, APEX and other ICAP clients" \
       org.opencontainers.image.source="$IMAGE_SOURCE" \
       org.opencontainers.image.url="$IMAGE_SOURCE" \
-      org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.version="$IMAGE_VERSION" \
       org.opencontainers.image.revision="$IMAGE_REVISION"
 
@@ -36,6 +35,7 @@ COPY config/c-icap.policy.conf config/clamd.conf config/clamd_mod.conf \
      /opt/clamav-icap/config/
 COPY scripts/configure.py scripts/entrypoint.sh scripts/health.py \
      scripts/log_process.py scripts/probe.py /opt/clamav-icap/scripts/
+COPY LICENSE /usr/share/doc/clamav-icap/LICENSE
 RUN chmod 755 /opt/clamav-icap/scripts/*.sh /opt/clamav-icap/scripts/*.py \
     && python3 /opt/clamav-icap/scripts/configure.py
 
